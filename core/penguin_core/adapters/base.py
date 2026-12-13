@@ -56,7 +56,11 @@ class VehicleState:
     ekf_origin_set: bool = False
     battery_voltage: float = 0.0
     battery_percent: int | None = None
-    rc_present: bool = False  # a radio controller is linked
+    rc_present: bool = False  # radio channels seen (information only)
+    # The FC is set up to need the teacher's radio (radio failsafe on), so it
+    # refuses to arm without one and lands if it is lost. False, or not yet
+    # known, means no-controller mode: Core applies the stricter limits.
+    radio_required: bool = False
     prearm_ok: bool = False
     prearm_messages: list[str] = field(default_factory=list)
     last_message: str = ""  # latest status text from the FC
@@ -104,6 +108,10 @@ class FirmwareAdapter(abc.ABC):
     def fetch_params(self, timeout: float = 60.0) -> dict[str, float]: ...
 
     @abc.abstractmethod
+    def request_param(self, name: str, timeout: float = 3.0) -> float | None:
+        """Read one parameter into the cache."""
+
+    @abc.abstractmethod
     def set_param(self, name: str, value: float, timeout: float = 3.0) -> float:
         """Set and confirm a parameter. Returns the value the FC stored."""
 
@@ -131,6 +139,10 @@ class FirmwareAdapter(abc.ABC):
     @abc.abstractmethod
     def goto_local(self, north: float, east: float, altitude: float) -> None:
         """Fly to a point in metres from the EKF origin (altitude up)."""
+
+    @abc.abstractmethod
+    def set_speed(self, metres_per_second: float) -> None:
+        """Limit horizontal speed for the moves that follow."""
 
     @abc.abstractmethod
     def set_ekf_origin(self, lat: float, lon: float, alt_m: float) -> None:

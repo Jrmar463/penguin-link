@@ -45,7 +45,6 @@ STREAMS = {
 }
 
 PREARM_BIT = mav.MAV_SYS_STATUS_PREARM_CHECK
-RC_BIT = mav.MAV_SYS_STATUS_SENSOR_RC_RECEIVER
 EKF_POS_OK = mav.EKF_POS_HORIZ_REL | mav.EKF_POS_HORIZ_ABS
 IN_AIR = {
     mav.MAV_LANDED_STATE_IN_AIR,
@@ -53,6 +52,7 @@ IN_AIR = {
     mav.MAV_LANDED_STATE_LANDING,
 }
 HEARTBEAT_TIMEOUT = 2.0  # seconds without FC heartbeat = link lost
+RC_TIMEOUT = 1.5  # seconds without live RC channels = no radio
 
 
 class ArduPilotAdapter(FirmwareAdapter):
@@ -82,6 +82,9 @@ class ArduPilotAdapter(FirmwareAdapter):
         self._send_lock = threading.Lock()
         self._running = False
         self._threads: list[threading.Thread] = []
+        # Tests set this to simulate a frozen Core (heartbeats stop, link stays).
+        self.pause_heartbeat = False
+        self._rc_seen = 0.0
 
     # ------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -115,11 +118,24 @@ class ArduPilotAdapter(FirmwareAdapter):
     def snapshot(self) -> VehicleState:
         with self._lock:
             s = copy.deepcopy(self._state)
+        now = time.monotonic()
         s.link_ok = bool(
-            s.last_heartbeat
-            and time.monotonic() - s.last_heartbeat < HEARTBEAT_TIMEOUT
+            s.last_heartbeat and now - s.last_heartbeat < HEARTBEAT_TIMEOUT
         )
+        s.rc_present = s.link_ok and now - self._rc_seen < RC_TIMEOUT
+        with self._lock:
+            fs_thr = self._params.get("FS_THR_ENABLE")
+        s.radio_required = fs_thr is not None and fs_thr != 0
         return s
+
+    def request_param(self, name: str, timeout: float = 3.0) -> float | None:
+        target = self._require_link()
+        self._send(
+            "param_request_read_send", target, self._target_comp, name.encode(), -1
+        )
+        with self._cond:
+            self._cond.wait_for(lambda: name in self._params, timeout=timeout)
+            return self._params.get(name)
 
     # ------------------------------------------------------------ threads
     def _send(self, fn_name: str, *args) -> None:
@@ -130,6 +146,9 @@ class ArduPilotAdapter(FirmwareAdapter):
         # Core -> FC heartbeat every second. If Core dies, these stop and the
         # FC's lost-GCS failsafe lands the drone (framework doc, heartbeat chain).
         while self._running:
+            if self.pause_heartbeat:
+                time.sleep(0.2)
+                continue
             try:
                 self._send(
                     "heartbeat_send",
@@ -215,12 +234,12 @@ class ArduPilotAdapter(FirmwareAdapter):
                     None if msg.battery_remaining < 0 else msg.battery_remaining
                 )
                 s.prearm_ok = bool(msg.onboard_control_sensors_health & PREARM_BIT)
-                s.rc_present = bool(
-                    msg.onboard_control_sensors_present & RC_BIT
-                    and msg.onboard_control_sensors_health & RC_BIT
-                )
                 if s.prearm_ok:
                     s.prearm_messages = []
+            elif t == "RC_CHANNELS":
+                # Information only: channel count stays set after a radio
+                # stops, so safety decisions use radio_required instead.
+                self._rc_seen = time.monotonic() if msg.chancount > 0 else 0.0
             elif t == "EKF_STATUS_REPORT":
                 s.position_ok = bool(msg.flags & EKF_POS_OK) and not (
                     msg.flags & mav.EKF_UNINITIALIZED
@@ -342,6 +361,9 @@ class ArduPilotAdapter(FirmwareAdapter):
             -altitude,
             0, 0, 0, 0, 0, 0, 0, 0,
         )
+
+    def set_speed(self, metres_per_second: float) -> None:
+        self._command(mav.MAV_CMD_DO_CHANGE_SPEED, 1, metres_per_second, -1)
 
     def set_ekf_origin(self, lat: float, lon: float, alt_m: float) -> None:
         target = self._require_link()

@@ -4,8 +4,9 @@ A friendly ground station and coding tool for teaching with drones. It works wit
 ArduPilot (the Penguin), PX4 (DEXI 5) and Betaflight (FPV quads), and it's built so
 a smart 10-year-old can set up, fly and start coding.
 
-**Status:** Phase 1, step 1. Penguin Core and the ArduPilot adapter fly the
-ArduPilot simulator through the safety gate.
+**Status:** Phase 1, step 2 is done. Penguin Core flies the ArduPilot simulator through the
+full safety gate, including no-controller mode and the teacher Stop page. See
+[docs/safety.md](docs/safety.md).
 
 ## Layout
 

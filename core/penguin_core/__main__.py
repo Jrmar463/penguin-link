@@ -13,6 +13,7 @@ import uvicorn
 
 from .adapters.ardupilot import ArduPilotAdapter
 from .core import Core, Origin
+from .gate import ClassRules, SafetyGate
 from .server import create_app
 
 
@@ -28,6 +29,13 @@ def main() -> None:
         help="fixed EKF origin lat,lon,alt_m for GPS-free drones (the Penguin)."
         " Leave out when the drone has GPS.",
     )
+    p.add_argument("--pin", default=None, help="teacher PIN (unlocks arming and settings)")
+    p.add_argument(
+        "--no-controller",
+        choices=["allow", "forbid"],
+        default="allow",
+        help="allow flying without a radio (with stricter limits) or forbid it",
+    )
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args()
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO)
@@ -35,7 +43,10 @@ def main() -> None:
     if a.origin:
         lat, lon, alt = (float(x) for x in a.origin.split(","))
         origin = Origin(lat, lon, alt)
-    core = Core(ArduPilotAdapter(a.connect, a.baud), origin=origin)
+    rules = ClassRules(teacher_pin=a.pin, allow_no_controller=a.no_controller == "allow")
+    core = Core(
+        ArduPilotAdapter(a.connect, a.baud), gate=SafetyGate(rules=rules), origin=origin
+    )
     uvicorn.run(create_app(core), host=a.host, port=a.port)
 
 

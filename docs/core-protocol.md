@@ -16,6 +16,15 @@ Then it sends `state` 5 times a second. The main fields are `link_ok`, `armed`, 
 (metres above take-off), `x_north`/`x_east` (metres from the take-off point), `roll`/`pitch`/`yaw`
 (degrees), `battery_voltage`, `battery_percent`, `rc_present`, `prearm_ok`, `prearm_messages` and `heartbeat_age`.
 
+Step 2 adds these `state` fields: `no_controller`, `flight_box` (the box in force right now), `unlocked`, `teacher_stop_present`
+and `events` (recent safety events, such as "Lost the app. Holding position.").
+
+`hello` also carries `client` (this connection's ID) and `pin_required`.
+
+The app must send `{"type": "ping"}` every second. If the app that armed stops pinging while the drone is flying, Core holds
+and then lands. To change role, an app sends `{"type": "join", "role": "teacher" | "teacher_stop", "pin": "..."}`. Core answers
+with `{"type": "joined", "ok": true}`.
+
 The app sends commands like this:
 
 ```json
@@ -32,9 +41,11 @@ and Core replies:
 
 | name      | args | Notes |
 |-----------|------|-------|
-| `arm`     | none | Switches to GUIDED, arms, and records the take-off point as the centre of the flight box. |
+| `arm`     | `checklist_done: true` | Switches to GUIDED, arms, and records the take-off point as the centre of the flight box. Only accepted over the WebSocket from a pinging app, after the PIN if one is set, and with the Stop page open in no-controller mode. |
+| `stop`    | none | Hover. A second `stop` within 3 s lands. It's never blocked. |
+| `unlock` / `lock` | `pin` | Teacher PIN for arming and settings. |
 | `takeoff` | `altitude` | The gate clamps the height to the flight box. |
-| `goto`    | `north`, `east`, `altitude` | In metres from the take-off point. Anything outside the box is refused. |
+| `goto`    | `north`, `east`, `altitude` | In metres from the take-off point. Anything outside the box is refused, and speed is capped. |
 | `hold`    | none | Hovers in place. It's never blocked. |
 | `land`    | none | It's never blocked. |
 | `disarm`  | none | Only allowed on the ground. The apps never disarm in the air; only the radio kill switch does that. |
@@ -42,11 +53,7 @@ and Core replies:
 ## HTTP
 
 `GET /api/hello`, `GET /api/state`, `POST /api/command {name, args}`,
-`GET /api/params`, `POST /api/params/fetch`, `PUT /api/params/{NAME} {value}`.
+`GET /api/params`, `POST /api/params/fetch`, `PUT /api/params/{NAME} {value}` (returns 403 while the teacher PIN is locked),
+`GET /stop` (the teacher Stop page).
 
-## Known items for step 2
-
-- **Heartbeat sharing.** Core identifies as ground station system ID 255 so that ArduPilot's lost-GCS failsafe
-  watches it. If QGroundControl or Mission Planner also connects as ID 255, its heartbeats can hide a dead Core.
-  Step 2 gives backup ground stations a different system ID and tests that failsafe in SITL.
-- **Parameter writes are not gated yet.** The teacher PIN for parameter writes comes in step 3.
+See `safety.md` for the safety design and the open items.
