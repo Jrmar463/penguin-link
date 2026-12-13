@@ -1,0 +1,137 @@
+"""Firmware-neutral adapter interface.
+
+Penguin Core talks only to this interface. Each firmware (ArduPilot, PX4,
+Betaflight) gets one adapter that implements it. Core, the safety gate and
+the apps never see MAVLink or MSP directly.
+"""
+from __future__ import annotations
+
+import abc
+import time
+from dataclasses import asdict, dataclass, field
+from enum import Enum
+
+
+class Firmware(str, Enum):
+    ARDUPILOT = "ardupilot"
+    PX4 = "px4"
+    BETAFLIGHT = "betaflight"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    """What this firmware can do. The apps hide or explain missing features
+    instead of pretending they exist (see framework doc, feature table)."""
+
+    autonomous_flight: bool  # take off, move, land from code
+    position_hold: bool
+    gripper: bool
+    led_control: bool
+    parameters: bool
+    motor_test: bool
+
+
+@dataclass
+class VehicleState:
+    """Live snapshot of the drone, in plain units. Sent to apps as JSON."""
+
+    link_ok: bool = False  # heartbeats arriving from the flight controller
+    firmware: str = Firmware.UNKNOWN.value
+    firmware_version: str = ""
+    armed: bool = False
+    mode: str = ""
+    flying: bool = False  # in the air, by the FC's own landed state
+    # Attitude in degrees.
+    roll: float = 0.0
+    pitch: float = 0.0
+    yaw: float = 0.0
+    # Height above the take-off point, metres (rangefinder indoors).
+    altitude: float = 0.0
+    # Local position in metres from the EKF origin, north/east/down.
+    north: float = 0.0
+    east: float = 0.0
+    down: float = 0.0
+    position_ok: bool = False  # EKF has a usable horizontal position
+    ekf_origin_set: bool = False
+    battery_voltage: float = 0.0
+    battery_percent: int | None = None
+    rc_present: bool = False  # a radio controller is linked
+    prearm_ok: bool = False
+    prearm_messages: list[str] = field(default_factory=list)
+    last_message: str = ""  # latest status text from the FC
+    last_heartbeat: float = 0.0  # time.monotonic() of last FC heartbeat
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["heartbeat_age"] = (
+            round(time.monotonic() - self.last_heartbeat, 2)
+            if self.last_heartbeat
+            else None
+        )
+        d.pop("last_heartbeat")
+        return d
+
+
+class CommandError(Exception):
+    """The flight controller refused or did not answer a command."""
+
+
+class FirmwareAdapter(abc.ABC):
+    """One per firmware. All methods are blocking and thread-safe; Core calls
+    them from worker threads so the event loop never stalls."""
+
+    firmware: Firmware = Firmware.UNKNOWN
+    capabilities: Capabilities
+
+    @abc.abstractmethod
+    def start(self) -> None:
+        """Open the link and start reading in the background."""
+
+    @abc.abstractmethod
+    def stop(self) -> None: ...
+
+    @abc.abstractmethod
+    def snapshot(self) -> VehicleState:
+        """Copy of the current state."""
+
+    # --- parameters -------------------------------------------------------
+    @abc.abstractmethod
+    def get_params(self) -> dict[str, float]:
+        """Cached parameters (may be incomplete until fetch_params finishes)."""
+
+    @abc.abstractmethod
+    def fetch_params(self, timeout: float = 60.0) -> dict[str, float]: ...
+
+    @abc.abstractmethod
+    def set_param(self, name: str, value: float, timeout: float = 3.0) -> float:
+        """Set and confirm a parameter. Returns the value the FC stored."""
+
+    # --- flight -----------------------------------------------------------
+    @abc.abstractmethod
+    def set_mode(self, mode: str, timeout: float = 3.0) -> None: ...
+
+    @abc.abstractmethod
+    def arm(self, timeout: float = 5.0) -> None: ...
+
+    @abc.abstractmethod
+    def disarm_on_ground(self, timeout: float = 5.0) -> None:
+        """Disarm. Refused by the FC if flying; Core never forces it."""
+
+    @abc.abstractmethod
+    def takeoff(self, altitude: float, timeout: float = 5.0) -> None: ...
+
+    @abc.abstractmethod
+    def land(self, timeout: float = 3.0) -> None: ...
+
+    @abc.abstractmethod
+    def hold(self, timeout: float = 3.0) -> None:
+        """Stop moving and hover in place."""
+
+    @abc.abstractmethod
+    def goto_local(self, north: float, east: float, altitude: float) -> None:
+        """Fly to a point in metres from the EKF origin (altitude up)."""
+
+    @abc.abstractmethod
+    def set_ekf_origin(self, lat: float, lon: float, alt_m: float) -> None:
+        """Needed before GPS-free Guided or Loiter flight."""

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "penguin-core"
+version = "0.1.0"
+description = "Penguin Core: the only link between Penguin Link and the flight controller"
+license = "GPL-3.0-only"
+requires-python = ">=3.10"
+dependencies = ["pymavlink>=2.4.43", "fastapi>=0.110", "uvicorn>=0.29"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27"]
+
+[tool.setuptools.packages.find]
+include = ["penguin_core*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+markers = ["sitl: needs an ArduPilot SITL binary (set PENGUIN_SITL_BIN)"]
