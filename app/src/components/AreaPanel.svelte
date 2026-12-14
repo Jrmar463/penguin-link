@@ -85,6 +85,7 @@
       {#if hasOwn}<button class="pill" disabled={locked} onclick={onclear}>Use the whole class area</button>{/if}
     </div>
     <span class="small muted">You can make your area smaller than your teacher's (the orange dashed box), never bigger. Drag the white handles on the map, too.</span>
+    <button class="pill bigger" onclick={() => app.setView('teacher')}>Need a bigger area? Teacher view sets the limit, up to 40 × 40 × 40 ft</button>
   {/if}
 </div>
 
@@ -96,5 +97,6 @@
   .dim { display: flex; flex-direction: column; gap: 3px; }
   .units { width: 90px; }
   .presets { display: flex; gap: 6px; flex-wrap: wrap; }
+  .bigger { align-self: flex-start; color: #ff9a4d; border-color: #ff9a4d; text-align: left; padding: 6px 10px; }
   .pill { min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line2); background: var(--panel); font-weight: 700; font-size: 12px; }
 </style>

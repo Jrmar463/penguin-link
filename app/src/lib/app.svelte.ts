@@ -21,6 +21,8 @@ class AppState {
   history = $state<Screen[]>([]);
   view = $state<'student' | 'teacher'>('student');
   hud = $state(false);
+  /** The teacher PIN box is open. */
+  pinAsk = $state(false);
   profiles = $state<Profile[]>(loadProfiles());
   profileId = $state<string | null>(null);
 
@@ -29,6 +31,19 @@ class AppState {
   }
   get units(): Unit {
     return this.profile?.units ?? 'ft';
+  }
+
+  /** Switch Student/Teacher view. Teacher needs the PIN when the drone has one. */
+  async setView(v: 'student' | 'teacher') {
+    if (v === this.view) return;
+    if (v === 'student') {
+      this.view = 'student';
+      if (core.connected) await core.command('lock');
+    } else if (core.connected && core.hello?.pin_required) {
+      this.pinAsk = true;
+    } else {
+      this.view = 'teacher';
+    }
   }
 
   go(screen: Screen) {

@@ -44,8 +44,9 @@ export function practiceProfile(): Profile {
     drone: 'Practice drone',
     connection: { kind: 'practice' },
     units: 'ft',
-    // Main practice area: 12 ft wide x 40 ft long x 12 ft high.
-    classBox: { half_width_north: 6.096, half_width_east: 1.8288, max_altitude: 3.6576, min_altitude: 0.3, max_speed: 1 },
+    // Practice drone: the full 40 x 40 x 40 ft sandbox. Teachers can pick
+    // the 12 x 40 x 12 ft practice room (or anything smaller) in Teacher view.
+    classBox: { half_width_north: 6.096, half_width_east: 6.096, max_altitude: 12.192, min_altitude: 0.3, max_speed: 1 },
     studentBox: null,
     markers: [
       { id: newId(), name: 'Start pad', kind: 'april', tagId: 0, north: 0, east: 0, log: false, led: 'off' },

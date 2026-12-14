@@ -85,6 +85,7 @@
   function startEdge(kind: 'east' | 'north', ev: PointerEvent) {
     if (!editable) return;
     ev.stopPropagation();
+    ev.preventDefault(); // no focus ring or text selection while dragging
     (ev.target as Element).setPointerCapture(ev.pointerId);
     drag = { kind, moved: false };
     live = { ...area };
@@ -93,6 +94,7 @@
   }
   function startMarker(m: Marker, ev: PointerEvent) {
     ev.stopPropagation();
+    ev.preventDefault();
     if (!editable) {
       onpick?.(m.id);
       return;
@@ -244,5 +246,9 @@
   .drone path { fill: #fff; }
   .drone circle { fill: var(--orange); stroke: #fff; stroke-width: 0.08; }
   .handle { fill: #fff; stroke: var(--cyan); stroke-width: 0.06; cursor: grab; }
-  .dragtip { position: absolute; right: 10px; top: 8px; padding: 4px 8px; border-radius: 8px; background: #1e3d66; font-weight: 700; font-size: 12px; pointer-events: none; }
+  /* A CSS outline inside the SVG is drawn in map units (metres), which made a
+     huge black ring while dragging. Map items show focus with their stroke. */
+  svg :global(*:focus), svg :global(*:focus-visible) { outline: none; }
+  .marker:focus-visible rect, .handle:focus-visible { stroke: #fff; }
+  .dragtip { position: absolute; right: 10px; bottom: 10px; padding: 4px 8px; border-radius: 8px; background: #1e3d66; font-weight: 700; font-size: 12px; pointer-events: none; }
 </style>

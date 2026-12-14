@@ -17,25 +17,15 @@
     return { text: `${name} · ${core.s.battery_voltage.toFixed(1)} V`, color: core.s.link_ok ? '#7CF29A' : '#FF6B6B' };
   });
 
-  let pinAsk = $state(false);
   let pin = $state('');
   let pinError = $state('');
-
-  async function setView(v: 'student' | 'teacher') {
-    if (v === app.view) return;
-    if (v === 'student') {
-      app.view = 'student';
-      if (core.connected) await core.command('lock');
-      return;
-    }
-    if (core.connected && core.hello?.pin_required) {
-      pinAsk = true;
+  $effect(() => {
+    if (app.pinAsk) {
       pin = '';
       pinError = '';
-      return;
     }
-    app.view = 'teacher';
-  }
+  });
+
   async function unlock(e: Event) {
     e.preventDefault();
     const r = await core.command('unlock', { pin });
@@ -45,7 +35,7 @@
     }
     await core.join('teacher', pin);
     app.view = 'teacher';
-    pinAsk = false;
+    app.pinAsk = false;
   }
 </script>
 
@@ -67,13 +57,13 @@
   <div class="grow"></div>
   <span class="chip"><span class="dot" style="background: {chip.color}"></span>{chip.text}</span>
   <div class="seg view" role="group" aria-label="View">
-    <button aria-pressed={app.view === 'student'} onclick={() => setView('student')}>Student</button>
-    <button aria-pressed={app.view === 'teacher'} onclick={() => setView('teacher')}>Teacher</button>
+    <button aria-pressed={app.view === 'student'} onclick={() => app.setView('student')}>Student</button>
+    <button aria-pressed={app.view === 'teacher'} onclick={() => app.setView('teacher')}>Teacher</button>
   </div>
 </header>
 
-{#if pinAsk}
-  <div class="scrim" role="presentation" onclick={() => (pinAsk = false)}>
+{#if app.pinAsk}
+  <div class="scrim" role="presentation" onclick={() => (app.pinAsk = false)}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <form class="hud pin" onsubmit={unlock} onclick={(e) => e.stopPropagation()} aria-label="Teacher PIN">
       <h3>Teacher view</h3>
@@ -81,7 +71,7 @@
       <!-- svelte-ignore a11y_autofocus -->
       <input type="password" inputmode="numeric" bind:value={pin} autofocus aria-label="PIN" />
       {#if pinError}<span class="warn">{pinError}</span>{/if}
-      <div class="row"><button type="button" class="btn" onclick={() => (pinAsk = false)}>Cancel</button><button class="btn primary">Unlock</button></div>
+      <div class="row"><button type="button" class="btn" onclick={() => (app.pinAsk = false)}>Cancel</button><button class="btn primary">Unlock</button></div>
     </form>
   </div>
 {/if}
