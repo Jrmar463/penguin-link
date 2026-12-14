@@ -75,3 +75,19 @@ def test_pin_protects_settings_and_stop_page_role():
             m = next(m for m in iter(ws.receive_json, None) if m["type"] == "joined")
             assert m["ok"]
         assert client.get("/stop").status_code == 200
+
+
+def test_foreign_web_page_cannot_drive():
+    fake, client = make()
+    with client:
+        r = client.post("/api/command", json={"name": "land"},
+                        headers={"origin": "https://evil.example"})
+        assert r.status_code == 403
+        r = client.post("/api/command", json={"name": "land"},
+                        headers={"origin": "tauri://localhost"})
+        assert r.json()["ok"]
+        import pytest
+        from starlette.websockets import WebSocketDisconnect
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/ws", headers={"origin": "https://evil.example"}) as ws:
+                ws.receive_json()

@@ -365,6 +365,13 @@ class ArduPilotAdapter(FirmwareAdapter):
     def set_speed(self, metres_per_second: float) -> None:
         self._command(mav.MAV_CMD_DO_CHANGE_SPEED, 1, metres_per_second, -1)
 
+    def set_yaw(self, degrees: float, relative: bool = True) -> None:
+        direction = (1 if degrees >= 0 else -1) if relative else 0
+        rate = 30.0  # deg/s, slow enough to watch and measure
+        self._command(
+            mav.MAV_CMD_CONDITION_YAW, abs(degrees), rate, direction, 1 if relative else 0
+        )
+
     def set_ekf_origin(self, lat: float, lon: float, alt_m: float) -> None:
         target = self._require_link()
         self._send(

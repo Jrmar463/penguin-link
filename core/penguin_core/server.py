@@ -10,18 +10,41 @@ import logging
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .adapters.base import CommandError
 from .core import ROLES, Core
+from .gate import HARD_MAX
 
 STOP_PAGE = Path(__file__).parent / "static" / "stop.html"
 
 PROTOCOL = "penguin-link/1"
+# The desktop app's own pages (Tauri on Windows and macOS/Linux) and the
+# UI dev server. Web mode is served from Core itself, so it needs none.
+APP_ORIGINS = [
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
 STATE_HZ = 5
 log = logging.getLogger(__name__)
+
+
+def origin_ok(origin: str | None, host: str | None) -> bool:
+    """Only our own app may drive the drone. A random web page open in the
+    same browser must not, so check where the request comes from. No Origin
+    header means a non-browser client (student Python, tests)."""
+    if not origin:
+        return True
+    return origin in APP_ORIGINS or (
+        host is not None and origin in (f"http://{host}", f"https://{host}")
+    )
 
 
 class CommandIn(BaseModel):
@@ -33,7 +56,9 @@ class ParamIn(BaseModel):
     value: float
 
 
-def create_app(core: Core, manage_lifecycle: bool = True) -> FastAPI:
+def create_app(
+    core: Core, manage_lifecycle: bool = True, ui_dir: str | Path | None = None
+) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         if manage_lifecycle:
@@ -43,6 +68,20 @@ def create_app(core: Core, manage_lifecycle: bool = True) -> FastAPI:
             await core.stop()
 
     app = FastAPI(title="Penguin Core", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=APP_ORIGINS,
+        allow_methods=["GET", "POST", "PUT"],
+        allow_headers=["content-type"],
+    )
+
+    @app.middleware("http")
+    async def check_origin(request: Request, call_next):
+        if request.method not in ("GET", "HEAD", "OPTIONS") and not origin_ok(
+            request.headers.get("origin"), request.headers.get("host")
+        ):
+            return JSONResponse({"detail": "Not allowed from this page"}, 403)
+        return await call_next(request)
 
     def hello() -> dict:
         a = core.adapter
@@ -53,6 +92,8 @@ def create_app(core: Core, manage_lifecycle: bool = True) -> FastAPI:
             "capabilities": a.capabilities.__dict__,
             "flight_box": core.gate.box.__dict__,
             "pin_required": core.gate.rules.teacher_pin is not None,
+            "practice": bool(getattr(a, "practice", False)),
+            "hard_max_box": HARD_MAX.__dict__,
         }
 
     @app.get("/api/hello")
@@ -92,6 +133,9 @@ def create_app(core: Core, manage_lifecycle: bool = True) -> FastAPI:
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
+        if not origin_ok(sock.headers.get("origin"), sock.headers.get("host")):
+            await sock.close(code=1008)
+            return
         await sock.accept()
         client = uuid.uuid4().hex[:8]
         core.join(client, "student")
@@ -133,4 +177,7 @@ def create_app(core: Core, manage_lifecycle: bool = True) -> FastAPI:
             pusher.cancel()
             core.leave(client)
 
+    if ui_dir:
+        # Web mode: the built app, served last so the API routes win.
+        app.mount("/", StaticFiles(directory=ui_dir, html=True), name="ui")
     return app

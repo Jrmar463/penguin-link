@@ -21,6 +21,9 @@ and `events` (recent safety events, such as "Lost the app. Holding position.").
 
 `hello` also carries `client` (this connection's ID) and `pin_required`.
 
+The desktop app adds these `state` fields: `class_box` (the teacher's box), `student_box` (the student's own smaller box, or
+`null`) and `practice` (true for the built-in practice drone). `hello` adds `practice` and `hard_max_box` (40 x 40 x 40 ft).
+
 The app must send `{"type": "ping"}` every second. If the app that armed stops pinging while the drone is flying, Core holds
 and then lands. To change role, an app sends `{"type": "join", "role": "teacher" | "teacher_stop", "pin": "..."}`. Core answers
 with `{"type": "joined", "ok": true}`.
@@ -48,6 +51,8 @@ and Core replies:
 | `goto`    | `north`, `east`, `altitude` | In metres from the take-off point. Anything outside the box is refused, and speed is capped. |
 | `hold`    | none | Hovers in place. It's never blocked. |
 | `land`    | none | It's never blocked. |
+| `turn`    | `degrees`, `relative` (default true) | Turns on the spot while flying. Relative: + is clockwise, -360 to 360. Absolute: 0 is north. |
+| `set_box` | `scope` (`class` or `student`), `box` | Changes the flight area, on the ground only. `box` has `half_width_north`, `half_width_east`, `max_altitude`, `min_altitude`, `max_speed` in metres and m/s. `class` needs the teacher unlock when a PIN is set. `student` can only shrink the class box; `box: null` clears it. Nothing can go past 40 x 40 x 40 ft or 2 m/s. |
 | `disarm`  | none | Only allowed on the ground. The apps never disarm in the air; only the radio kill switch does that. |
 
 ## HTTP
@@ -55,5 +60,16 @@ and Core replies:
 `GET /api/hello`, `GET /api/state`, `POST /api/command {name, args}`,
 `GET /api/params`, `POST /api/params/fetch`, `PUT /api/params/{NAME} {value}` (returns 403 while the teacher PIN is locked),
 `GET /stop` (the teacher Stop page).
+
+Only the app may drive the drone. Core refuses WebSocket connections and HTTP writes whose `Origin` is a web page other
+than the app itself (`tauri://localhost`, `http://tauri.localhost`, the dev server, or Core's own address in web mode).
+Clients with no `Origin`, such as student Python, are allowed.
+
+## Practice drone
+
+`python -m penguin_core --connect practice` starts Core with a built-in practice drone, so the app works with no drone and
+no simulator. It arms, climbs, flies, turns, holds, lands and disarms, and its battery runs down. `--practice-radio no`
+makes it act like a drone with no radio controller set up, so the stricter no-controller rules apply. `--ui <folder>`
+serves a built copy of the app (web mode).
 
 See `safety.md` for the safety design and the open items.

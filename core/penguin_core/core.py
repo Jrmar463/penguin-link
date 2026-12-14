@@ -120,6 +120,9 @@ class Core:
         d["x_east"] = round(d["east"] - ce, 2)
         d["no_controller"] = not snap.radio_required
         d["flight_box"] = self.gate.active_box(snap).__dict__
+        d["class_box"] = self.gate.box.__dict__
+        d["student_box"] = self.gate.student_box.__dict__ if self.gate.student_box else None
+        d["practice"] = bool(getattr(self.adapter, "practice", False))
         d["unlocked"] = self.unlocked
         d["teacher_stop_present"] = self._teacher_stop_present()
         d["events"] = self.events[-5:]
@@ -217,6 +220,11 @@ class Core:
         if name == "lock":
             self.unlocked = False
             return {"ok": True}
+        if name == "set_box":
+            self.gate.apply_box(decision.args["scope"], decision.args["box"])
+            box = decision.args["box"]
+            return {"ok": True, "did": name,
+                    "args": {"scope": decision.args["scope"], "box": box and box.__dict__}}
         try:
             await asyncio.to_thread(self._run, name, decision.args)
         except CommandError as e:
@@ -251,6 +259,8 @@ class Core:
             a.goto_local(
                 cn + args["north"], ce + args["east"], args["altitude"] - ground_down
             )
+        elif name == "turn":
+            a.set_yaw(args["degrees"], args["relative"])
         else:  # gate already rejects unknown names
             raise CommandError(f"Unknown command {name}")
 

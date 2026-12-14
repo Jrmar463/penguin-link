@@ -20,7 +20,10 @@ from dataclasses import dataclass, field
 
 from .adapters.base import VehicleState
 
-COMMANDS = {"arm", "disarm", "takeoff", "land", "hold", "goto", "stop", "unlock", "lock"}
+COMMANDS = {
+    "arm", "disarm", "takeoff", "land", "hold", "goto", "turn", "stop",
+    "unlock", "lock", "set_box",
+}
 ALWAYS_ALLOWED = {"land", "hold", "stop", "lock"}  # stopping is never blocked
 
 
@@ -42,6 +45,23 @@ class FlightBox:
             self.min_altitude,
             min(self.max_speed, max_speed),
         )
+
+
+    def within(self, other: "FlightBox") -> "FlightBox":
+        """This box, never bigger than ``other`` on any side."""
+        return FlightBox(
+            min(self.half_width_north, other.half_width_north),
+            min(self.half_width_east, other.half_width_east),
+            min(self.max_altitude, other.max_altitude),
+            max(self.min_altitude, other.min_altitude),
+            min(self.max_speed, other.max_speed),
+        )
+
+
+# The biggest box any lesson may set: 40 ft x 40 ft x 40 ft (competition
+# venues vary). Speed tops out at a walking pace.
+HARD_MAX = FlightBox(6.096, 6.096, 12.192, 0.3, 2.0)
+BOX_FIELDS = ("half_width_north", "half_width_east", "max_altitude", "min_altitude", "max_speed")
 
 
 @dataclass
@@ -77,13 +97,29 @@ class SafetyGate:
     def __init__(self, box: FlightBox | None = None, rules: ClassRules | None = None):
         self.box = box or FlightBox()
         self.rules = rules or ClassRules()
+        self.student_box: FlightBox | None = None  # can only shrink the class box
         self._recent: dict[str, list[float]] = {}
 
+    def lesson_box(self) -> FlightBox:
+        """The teacher's box, tightened by the student's own box if set."""
+        box = self.box.within(HARD_MAX)
+        return self.student_box.within(box) if self.student_box else box
+
     def active_box(self, state: VehicleState) -> FlightBox:
+        box = self.lesson_box()
         if state.radio_required:
-            return self.box
+            return box
         r = self.rules
-        return self.box.tightened(r.no_controller_box_factor, r.no_controller_max_speed)
+        return box.tightened(r.no_controller_box_factor, r.no_controller_max_speed)
+
+    def apply_box(self, scope: str, box: FlightBox | None) -> None:
+        """Store a box that ``check('set_box', ...)`` already allowed."""
+        if scope == "class":
+            self.box = box or FlightBox()
+            if self.student_box:
+                self.student_box = self.student_box.within(self.box)
+        else:
+            self.student_box = box
 
     def check(
         self, name: str, args: dict, state: VehicleState, ctx: Context | None = None
@@ -97,6 +133,8 @@ class SafetyGate:
             return Decision(False, "Too many commands. Slow down.")
         if name == "unlock":
             return self._check_unlock(dict(args))
+        if name == "set_box":
+            return self._check_set_box(dict(args), state, ctx)
         if not state.link_ok:
             return Decision(False, "The drone is not connected")
         handler = getattr(self, f"_check_{name}")
@@ -179,3 +217,43 @@ class SafetyGate:
         return Decision(
             True, args={"north": n, "east": e, "altitude": alt, "speed": b.max_speed}
         )
+
+    def _check_turn(self, args: dict, state: VehicleState, ctx: Context) -> Decision:
+        if not state.flying:
+            return Decision(False, "Take off before turning")
+        try:
+            deg = float(args["degrees"])
+        except (KeyError, TypeError, ValueError):
+            return Decision(False, "Turn needs degrees, like 90 or -90")
+        relative = bool(args.get("relative", True))
+        if relative and not -360 <= deg <= 360:
+            return Decision(False, "Turn between -360 and 360 degrees")
+        if not relative:
+            deg %= 360
+        return Decision(True, args={"degrees": deg, "relative": relative})
+
+    def _check_set_box(self, args: dict, state: VehicleState, ctx: Context) -> Decision:
+        scope = args.get("scope", "student")
+        if scope not in ("class", "student"):
+            return Decision(False, "Box scope must be class or student")
+        if state.armed:
+            return Decision(False, "Change the flight area after landing")
+        if scope == "class" and self.rules.teacher_pin is not None and not ctx.unlocked:
+            return Decision(False, "Only your teacher can change the class flight area")
+        raw = args.get("box")
+        if raw is None:
+            if scope == "class":
+                return Decision(False, "The class flight area needs a size")
+            return Decision(True, args={"scope": scope, "box": None})
+        base = self.box if scope == "student" else FlightBox()
+        try:
+            vals = {k: float(raw.get(k, getattr(base, k))) for k in BOX_FIELDS}
+        except (AttributeError, TypeError, ValueError):
+            return Decision(False, "Flight area sizes must be numbers")
+        if any(v <= 0 for v in vals.values()):
+            return Decision(False, "Flight area sizes must be more than zero")
+        if vals["min_altitude"] >= vals["max_altitude"]:
+            return Decision(False, "The ceiling must be above the lowest height")
+        limit = HARD_MAX if scope == "class" else self.box.within(HARD_MAX)
+        box = FlightBox(**vals).within(limit)
+        return Decision(True, args={"scope": scope, "box": box})
