@@ -3,6 +3,7 @@
   import { core } from '../lib/core.svelte';
   import { exportProfile, importProfile, newId, practiceProfile, type Profile } from '../lib/profiles';
   import { doing } from '../lib/words';
+  import { PREVIEW } from '../lib/browserCore';
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
@@ -126,13 +127,14 @@
         <button aria-pressed={kind === 'practice'} onclick={() => (kind = 'practice')}>
           <b>Practice drone</b><span>A pretend drone on this laptop. Learn the app with no risk.</span>
         </button>
-        <button aria-pressed={kind === 'wifi'} onclick={() => (kind = 'wifi')}>
+        <button aria-pressed={kind === 'wifi'} disabled={PREVIEW} onclick={() => (kind = 'wifi')}>
           <b>Penguin on Wi-Fi</b><span>Join the drone's own Wi-Fi first, then connect.</span>
         </button>
-        <button aria-pressed={kind === 'usb'} onclick={() => (kind = 'usb')}>
+        <button aria-pressed={kind === 'usb'} disabled={PREVIEW} onclick={() => (kind = 'usb')}>
           <b>Flight controller on USB</b><span>For setup on the bench. Props off!</span>
         </button>
       </div>
+      {#if PREVIEW}<span class="small muted">This is the online preview: only the practice drone runs here. Real drones need the installed app.</span>{/if}
       <label class="field"><span class="label">Name for this profile</span><input bind:value={name} placeholder="e.g. Penguin-01, Room 12" /></label>
       {#if kind === 'wifi'}
         <label class="field"><span class="label">Drone address</span><input bind:value={address} /><span class="small muted">The Penguin's hotspot address is printed on its label. Usually 10.42.0.1.</span></label>

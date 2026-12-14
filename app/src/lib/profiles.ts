@@ -56,17 +56,30 @@ export function practiceProfile(): Profile {
   };
 }
 
-export function loadProfiles(store: Storage = localStorage): Profile[] {
+// Storage can be missing or refuse (a sandboxed preview page): run without it.
+function storage(): Storage | null {
   try {
-    const list = JSON.parse(store.getItem(KEY) ?? '[]');
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function loadProfiles(store: Storage | null = storage()): Profile[] {
+  try {
+    const list = JSON.parse(store?.getItem(KEY) ?? '[]');
     return Array.isArray(list) ? list.map(checkProfile).filter((p): p is Profile => !!p) : [];
   } catch {
     return [];
   }
 }
 
-export function saveProfiles(list: Profile[], store: Storage = localStorage) {
-  store.setItem(KEY, JSON.stringify(list));
+export function saveProfiles(list: Profile[], store: Storage | null = storage()) {
+  try {
+    store?.setItem(KEY, JSON.stringify(list));
+  } catch {
+    // not saved; the app still works for this visit
+  }
 }
 
 export function exportProfile(p: Profile): string {

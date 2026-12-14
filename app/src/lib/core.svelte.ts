@@ -57,6 +57,8 @@ export type Result = { ok: boolean; error?: string; did?: string; args?: any };
 export type Point = { north: number; east: number; altitude: number };
 export type Status = 'off' | 'connecting' | 'on' | 'lost';
 
+import { BrowserCore, BROWSER_PRACTICE_URL } from './browserCore';
+
 export const PROTOCOL = 'penguin-link/1';
 const PING_MS = 1000;
 const TRAIL_MAX = 600;
@@ -110,7 +112,7 @@ export class CoreLink {
     this.status = this.status === 'on' || this.status === 'lost' ? 'lost' : 'connecting';
     let ws: WebSocket;
     try {
-      ws = new WebSocket(this.url);
+      ws = this.url === BROWSER_PRACTICE_URL ? (new BrowserCore() as unknown as WebSocket) : new WebSocket(this.url);
     } catch {
       this.problem = 'That address does not look right.';
       this.#scheduleRetry();
@@ -182,7 +184,7 @@ export class CoreLink {
   }
 
   #send(msg: object) {
-    if (this.#ws?.readyState === WebSocket.OPEN) {
+    if (this.#ws?.readyState === 1) {
       this.#ws.send(JSON.stringify(msg));
       return true;
     }

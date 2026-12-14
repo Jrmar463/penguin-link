@@ -1,5 +1,6 @@
 // What the person is looking at, plus their saved profiles.
 import { core, coreUrl } from './core.svelte';
+import { BROWSER_PRACTICE_URL, PREVIEW } from './browserCore';
 import { loadProfiles, saveProfiles, type Profile } from './profiles';
 import type { Unit } from './units';
 
@@ -78,7 +79,9 @@ class AppState {
     this.profileId = p.id;
     this.saveProfile({ ...p, lastUsed: Date.now() });
     let url: string;
-    if (p.connection.kind === 'wifi') {
+    if (PREVIEW) {
+      url = BROWSER_PRACTICE_URL;
+    } else if (p.connection.kind === 'wifi') {
       url = coreUrl(p.connection.address);
     } else {
       url = 'ws://127.0.0.1:8765/ws';
