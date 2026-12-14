@@ -1,0 +1,241 @@
+// Live link to Penguin Core over the penguin-link/1 WebSocket protocol
+// (docs/core-protocol.md). The app never talks to the flight controller.
+
+export type Box = {
+  half_width_north: number;
+  half_width_east: number;
+  max_altitude: number;
+  min_altitude: number;
+  max_speed: number;
+};
+
+export type CoreEvent = { t: number; kind: string; text: string };
+
+export type DroneState = {
+  link_ok: boolean;
+  firmware: string;
+  firmware_version: string;
+  armed: boolean;
+  mode: string;
+  flying: boolean;
+  roll: number;
+  pitch: number;
+  yaw: number;
+  altitude: number;
+  x_north: number;
+  x_east: number;
+  position_ok: boolean;
+  battery_voltage: number;
+  battery_percent: number | null;
+  radio_required: boolean;
+  no_controller: boolean;
+  prearm_ok: boolean;
+  prearm_messages: string[];
+  last_message: string;
+  heartbeat_age: number | null;
+  flight_box: Box;
+  class_box?: Box;
+  student_box?: Box | null;
+  unlocked: boolean;
+  teacher_stop_present: boolean;
+  events: CoreEvent[];
+  practice?: boolean;
+};
+
+export type Hello = {
+  protocol: string;
+  firmware: string;
+  capabilities: Record<string, boolean>;
+  flight_box: Box;
+  pin_required: boolean;
+  practice?: boolean;
+  hard_max_box?: Box;
+  client: string;
+};
+
+export type Result = { ok: boolean; error?: string; did?: string; args?: any };
+export type Point = { north: number; east: number; altitude: number };
+export type Status = 'off' | 'connecting' | 'on' | 'lost';
+
+export const PROTOCOL = 'penguin-link/1';
+const PING_MS = 1000;
+const TRAIL_MAX = 600;
+
+export class CoreLink {
+  url = $state('');
+  status = $state<Status>('off');
+  hello = $state<Hello | null>(null);
+  s = $state<DroneState | null>(null);
+  trail = $state<[number, number][]>([]);
+  /** Where we last told the drone to go (metres from take-off). */
+  target = $state<Point | null>(null);
+  problem = $state('');
+  /** Last refusal or error, shown as a friendly note. */
+  note = $state<{ text: string; ok: boolean; t: number } | null>(null);
+
+  #ws: WebSocket | null = null;
+  #pending = new Map<number, (r: Result) => void>();
+  #id = 0;
+  #ping: ReturnType<typeof setInterval> | null = null;
+  #retry: ReturnType<typeof setTimeout> | null = null;
+  #wanted = false;
+  #wasArmed = false;
+
+  get connected() {
+    return this.status === 'on' && !!this.s;
+  }
+
+  connect(url: string) {
+    this.disconnect();
+    this.url = url;
+    this.#wanted = true;
+    this.#open();
+  }
+
+  disconnect() {
+    this.#wanted = false;
+    if (this.#retry) clearTimeout(this.#retry);
+    if (this.#ping) clearInterval(this.#ping);
+    this.#ws?.close();
+    this.#ws = null;
+    this.status = 'off';
+    this.hello = null;
+    this.s = null;
+    this.trail = [];
+    this.target = null;
+    this.#failAll('Disconnected');
+  }
+
+  #open() {
+    this.status = this.status === 'on' || this.status === 'lost' ? 'lost' : 'connecting';
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(this.url);
+    } catch {
+      this.problem = 'That address does not look right.';
+      this.#scheduleRetry();
+      return;
+    }
+    this.#ws = ws;
+    ws.onmessage = (ev) => this.#onMessage(JSON.parse(ev.data));
+    ws.onclose = () => {
+      if (this.#ws !== ws) return;
+      if (this.#ping) clearInterval(this.#ping);
+      this.#failAll('Lost the connection');
+      if (this.status === 'on') this.status = 'lost';
+      this.#scheduleRetry();
+    };
+    ws.onerror = () => {
+      this.problem = "Can't reach Penguin Core at " + this.url;
+    };
+  }
+
+  #scheduleRetry() {
+    if (!this.#wanted) return;
+    this.#retry = setTimeout(() => this.#wanted && this.#open(), 1000);
+  }
+
+  #failAll(error: string) {
+    for (const done of this.#pending.values()) done({ ok: false, error });
+    this.#pending.clear();
+  }
+
+  #onMessage(m: any) {
+    if (m.type === 'hello') {
+      if (m.protocol !== PROTOCOL) {
+        this.problem = `Penguin Core speaks ${m.protocol}; this app needs ${PROTOCOL}. Update one of them.`;
+        this.#wanted = false;
+        this.#ws?.close();
+        return;
+      }
+      this.hello = m;
+      this.status = 'on';
+      this.problem = '';
+      this.#send({ type: 'ping' });
+      if (this.#ping) clearInterval(this.#ping);
+      this.#ping = setInterval(() => this.#send({ type: 'ping' }), PING_MS);
+    } else if (m.type === 'state') {
+      this.#onState(m as DroneState);
+    } else if (m.type === 'result' || m.type === 'joined') {
+      const done = this.#pending.get(m.id);
+      if (done) {
+        this.#pending.delete(m.id);
+        done(m);
+      }
+    }
+  }
+
+  #onState(s: DroneState) {
+    if (s.armed && !this.#wasArmed) {
+      this.trail = [];
+      this.target = null;
+    }
+    if (!s.armed && this.#wasArmed) this.target = null;
+    this.#wasArmed = s.armed;
+    if (s.flying) {
+      const last = this.trail[this.trail.length - 1];
+      if (!last || Math.hypot(last[0] - s.x_north, last[1] - s.x_east) > 0.05) {
+        this.trail = [...this.trail.slice(-TRAIL_MAX + 1), [s.x_north, s.x_east]];
+      }
+    }
+    this.s = s;
+  }
+
+  #send(msg: object) {
+    if (this.#ws?.readyState === WebSocket.OPEN) {
+      this.#ws.send(JSON.stringify(msg));
+      return true;
+    }
+    return false;
+  }
+
+  /** Send one command through Core's safety gate. Never throws. */
+  command(name: string, args: Record<string, unknown> = {}): Promise<Result> {
+    const id = ++this.#id;
+    return new Promise<Result>((resolve) => {
+      if (!this.#send({ type: 'command', id, name, args })) {
+        resolve(this.#report({ ok: false, error: 'Not connected to a drone' }, name));
+        return;
+      }
+      const timer = setTimeout(() => {
+        this.#pending.delete(id);
+        resolve(this.#report({ ok: false, error: 'No answer from the drone' }, name));
+      }, 8000);
+      this.#pending.set(id, (r) => {
+        clearTimeout(timer);
+        resolve(this.#report(r, name));
+      });
+    });
+  }
+
+  #report(r: Result, name: string): Result {
+    if (r.ok) {
+      const s = this.s;
+      if (r.did === 'goto') this.target = { ...r.args };
+      else if (r.did === 'takeoff' && s)
+        this.target = { north: s.x_north, east: s.x_east, altitude: r.args.altitude };
+      else if (r.did === 'hold' || r.did === 'land') this.target = null;
+    }
+    this.note = r.ok ? null : { text: r.error ?? `${name} failed`, ok: false, t: Date.now() };
+    return r;
+  }
+
+  join(role: 'student' | 'teacher', pin?: string): Promise<boolean> {
+    const id = ++this.#id;
+    return new Promise((resolve) => {
+      if (!this.#send({ type: 'join', id, role, pin })) return resolve(false);
+      this.#pending.set(id, (r) => resolve(!!r.ok));
+      setTimeout(() => this.#pending.delete(id) && resolve(false), 4000);
+    });
+  }
+}
+
+export const core = new CoreLink();
+
+/** Address helper: "192.168.4.1" -> "ws://192.168.4.1:8765/ws". */
+export function coreUrl(address: string): string {
+  const a = address.trim();
+  if (/^wss?:\/\//.test(a)) return a;
+  const host = a.includes(':') ? a : `${a}:8765`;
+  return `ws://${host}/ws`;
+}

@@ -166,3 +166,15 @@ async def test_no_controller_mode(sitl_no_radio):
             core.adapter.pause_heartbeat = True
             await wait_for(core, lambda s: s.mode == "LAND", 8, "FC lost-GCS failsafe")
             await wait_for(core, lambda s: not s.armed, 60, "landed")
+
+
+async def test_turn_on_the_spot(sitl):
+    async with running_core(sitl) as core, app(core):
+        await take_off(core)
+        start = core.adapter.snapshot().yaw
+        r = await core.command("turn", {"degrees": 90}, client="app")
+        assert r["ok"], r
+        await wait_for(core, lambda s: abs(((s.yaw - start - 90) + 180) % 360 - 180) < 8, 20, "turn 90")
+        assert not (await core.command("set_box", {"box": {"half_width_north": 1}}, client="app"))["ok"]
+        await core.command("land", client="app")
+        await wait_for(core, lambda s: not s.armed, 60, "landed")

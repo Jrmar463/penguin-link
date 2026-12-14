@@ -159,10 +159,12 @@ def create_app(
                     if role not in ROLES or (
                         role != "student" and pin is not None and msg.get("pin") != pin
                     ):
-                        await sock.send_json({"type": "joined", "ok": False})
+                        await sock.send_json({"type": "joined", "id": msg.get("id"), "ok": False})
                         continue
                     core.join(client, role)
-                    await sock.send_json({"type": "joined", "ok": True, "role": role})
+                    await sock.send_json(
+                        {"type": "joined", "id": msg.get("id"), "ok": True, "role": role}
+                    )
                 elif kind == "command":
                     core.ping(client)
                     result = await core.command(
