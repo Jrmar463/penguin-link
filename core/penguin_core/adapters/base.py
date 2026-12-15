@@ -144,6 +144,10 @@ class FirmwareAdapter(abc.ABC):
     def set_speed(self, metres_per_second: float) -> None:
         """Limit horizontal speed for the moves that follow."""
 
+    def set_yaw(self, degrees: float, relative: bool = True) -> None:
+        """Turn on the spot. Relative: + is clockwise. Absolute: 0 = north."""
+        raise CommandError("This drone can't turn on command")
+
     @abc.abstractmethod
     def set_ekf_origin(self, lat: float, lon: float, alt_m: float) -> None:
         """Needed before GPS-free Guided or Loiter flight."""

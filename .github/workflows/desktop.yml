@@ -1,0 +1,73 @@
+name: Desktop app
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Penguin Core tests (no simulator)
+        working-directory: core
+        run: |
+          pip install -e ".[dev]"
+          pytest -q -m "not sitl"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - name: App checks and tests
+        working-directory: app
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+
+  windows-installer:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: app/src-tauri }
+      - name: Bundle Penguin Core as one program
+        shell: bash
+        run: |
+          pip install pyinstaller ./core
+          pyinstaller --noconfirm --onefile --noconsole \
+            --name penguin-core-x86_64-pc-windows-msvc \
+            --collect-submodules uvicorn --collect-data penguin_core \
+            --hidden-import pymavlink.dialects.v20.ardupilotmega \
+            core/run_core.py
+          cp dist/penguin-core-x86_64-pc-windows-msvc.exe app/src-tauri/binaries/
+      - name: Smoke-test bundled Core
+        shell: bash
+        run: |
+          ./dist/penguin-core-x86_64-pc-windows-msvc.exe --connect practice &
+          ok=1
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8765/api/hello && { ok=0; break; }; sleep 1; done
+          taskkill //IM penguin-core-x86_64-pc-windows-msvc.exe //F || true
+          [ $ok = 0 ] || { cat "$LOCALAPPDATA/PenguinLink/penguin-core.log" || true; exit 1; }
+      - name: Build installer
+        working-directory: app
+        run: |
+          npm ci
+          npx tauri build --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PenguinLink-Windows-installer
+          path: app/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

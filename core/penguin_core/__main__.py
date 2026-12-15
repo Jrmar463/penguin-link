@@ -3,6 +3,7 @@
     python -m penguin_core --connect udpin:0.0.0.0:14551        # on the Pi
     python -m penguin_core --connect tcp:127.0.0.1:5760          # ArduPilot SITL
     python -m penguin_core --connect COM5 --baud 115200          # USB on Windows
+    python -m penguin_core --connect practice                    # built-in practice drone
 """
 from __future__ import annotations
 
@@ -11,7 +12,6 @@ import logging
 
 import uvicorn
 
-from .adapters.ardupilot import ArduPilotAdapter
 from .core import Core, Origin
 from .gate import ClassRules, SafetyGate
 from .server import create_app
@@ -19,7 +19,18 @@ from .server import create_app
 
 def main() -> None:
     p = argparse.ArgumentParser(prog="penguin_core")
-    p.add_argument("--connect", required=True, help="pymavlink connection string")
+    p.add_argument(
+        "--connect",
+        required=True,
+        help="pymavlink connection string, or 'practice' for the built-in practice drone",
+    )
+    p.add_argument(
+        "--practice-radio",
+        choices=["yes", "no"],
+        default="yes",
+        help="practice drone: act as if a radio controller is set up (yes) or not (no)",
+    )
+    p.add_argument("--ui", default=None, help="folder of the built app to serve (web mode)")
     p.add_argument("--baud", type=int, default=921600)
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
@@ -44,10 +55,17 @@ def main() -> None:
         lat, lon, alt = (float(x) for x in a.origin.split(","))
         origin = Origin(lat, lon, alt)
     rules = ClassRules(teacher_pin=a.pin, allow_no_controller=a.no_controller == "allow")
-    core = Core(
-        ArduPilotAdapter(a.connect, a.baud), gate=SafetyGate(rules=rules), origin=origin
-    )
-    uvicorn.run(create_app(core), host=a.host, port=a.port)
+    if a.connect == "practice":
+        from .adapters.practice import PracticeAdapter
+
+        adapter = PracticeAdapter(radio=a.practice_radio == "yes", drift=0.02)
+        origin = None
+    else:
+        from .adapters.ardupilot import ArduPilotAdapter
+
+        adapter = ArduPilotAdapter(a.connect, a.baud)
+    core = Core(adapter, gate=SafetyGate(rules=rules), origin=origin)
+    uvicorn.run(create_app(core, ui_dir=a.ui), host=a.host, port=a.port)
 
 
 if __name__ == "__main__":
