@@ -29,6 +29,7 @@ Segments run **one at a time**, and each is polished before the next starts.
 | `app/src/screens/` | One file or folder per workspace (Home, Fly, HUD, Setup). |
 | `app/src/screens/setup/` | Setup workspace. `pages.ts` lists the pages; each page has its own folder (`ports/`, `controller/`, `sensors/`, `safety/`, `motors/`, `summary/`). A page segment replaces its folder's `EmptyPage` with the real page. |
 | `app/src/lib/` | Shared app state, the Core client, and `browserCore.ts` (the in-page practice drone for the preview). |
+| `app/src/components/help/` | Help card, Learn more, "Teach this", Ctrl K search and app Settings. How a page uses them: `docs/help-and-search.md`. |
 | `docs/desktop-app.md` | How to run, test and package the app. |
 
 ## Checks before a PR

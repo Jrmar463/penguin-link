@@ -47,6 +47,7 @@ and Core replies:
 | `arm`     | `checklist_done: true` | Switches to GUIDED, arms, and records the take-off point as the centre of the flight box. Only accepted over the WebSocket from a pinging app, after the PIN if one is set, and with the Stop page open in no-controller mode. |
 | `stop`    | none | Hover. A second `stop` within 3 s lands. It's never blocked. |
 | `unlock` / `lock` | `pin` | Teacher PIN for arming and settings. |
+| `set_pin` | `pin` (4 to 8 digits, or `null` to remove it) | Sets the teacher PIN from the app, on the ground, from a pinging app. With no PIN yet anyone may set one; changing or removing it needs the unlock. The one who sets it stays unlocked. Kept in `teacher_pin.json` in Core's `--data` folder; a PIN given with `--pin` wins and can't be changed from the app. `state.pin_required` follows it. |
 | `takeoff` | `altitude` | The gate clamps the height to the flight box. |
 | `goto`    | `north`, `east`, `altitude` | In metres from the take-off point. Anything outside the box is refused, and speed is capped. |
 | `hold`    | none | Hovers in place. It's never blocked. |

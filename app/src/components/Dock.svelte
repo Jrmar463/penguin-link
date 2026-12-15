@@ -2,7 +2,9 @@
   import { app } from '../lib/app.svelte';
   import { core } from '../lib/core.svelte';
   import { fmt } from '../lib/units';
-  import { doing, helpFor } from '../lib/words';
+  import { doing } from '../lib/words';
+  import { helpForError } from '../lib/help';
+  import HelpCard from './help/HelpCard.svelte';
 
   const s = $derived(core.s);
   const u = $derived(app.units);
@@ -15,7 +17,7 @@
     clearTimeout(hintTimer);
     hintTimer = setTimeout(() => (stopHint = false), 3000);
   }
-  const battColor = $derived(!s || s.battery_percent == null ? '#7F93AD' : s.battery_percent > 40 ? '#7CF29A' : s.battery_percent > 20 ? '#FFC46B' : '#FF6B6B');
+  const battColor = $derived(!s || s.battery_percent == null ? 'var(--faint)' : s.battery_percent > 40 ? 'var(--green)' : s.battery_percent > 20 ? 'var(--amber)' : 'var(--red)');
 </script>
 
 <aside aria-label="Live drone">
@@ -48,10 +50,7 @@
     {/if}
 
     {#if core.note}
-      <div class="note" role="status">
-        <b>{core.note.text}</b>
-        {#if helpFor(core.note.text)}<span>{helpFor(core.note.text)}</span>{/if}
-      </div>
+      <HelpCard help={helpForError(core.note.text)} compact onclose={() => (core.note = null)} />
     {/if}
 
     {#if s?.events?.length}
@@ -86,8 +85,6 @@
   .bar { height: 6px; border-radius: 3px; background: var(--well); overflow: hidden; }
   .bar span { display: block; height: 100%; }
   .hudbtn { border-color: var(--cyan); color: var(--cyan); }
-  .note { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--amber-bg); border: 1px solid #e08a1e; color: var(--amber); font-size: 13px; }
-  .note span { color: #ffe2b0; }
   .events { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 10px; background: var(--well); }
   .pinned { padding: 12px 16px 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
   .stop { min-height: 72px; border-radius: 14px; border: 2px solid #ff9a9a; background: #d92d2d; color: #fff; font: 700 26px var(--head); letter-spacing: 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; }

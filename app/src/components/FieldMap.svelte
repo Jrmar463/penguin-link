@@ -250,5 +250,5 @@
      huge black ring while dragging. Map items show focus with their stroke. */
   svg :global(*:focus), svg :global(*:focus-visible) { outline: none; }
   .marker:focus-visible rect, .handle:focus-visible { stroke: #fff; }
-  .dragtip { position: absolute; right: 10px; bottom: 10px; padding: 4px 8px; border-radius: 8px; background: #1e3d66; font-weight: 700; font-size: 12px; pointer-events: none; }
+  .dragtip { position: absolute; right: 10px; bottom: 10px; padding: 4px 8px; border-radius: 8px; background: var(--pressed); font-weight: 700; font-size: 12px; pointer-events: none; }
 </style>

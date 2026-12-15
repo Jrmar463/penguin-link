@@ -89,6 +89,24 @@ def test_teacher_pin():
     assert g.check("unlock", {"pin": "4321"}, ground(), locked).allowed
 
 
+def test_set_pin_from_the_app():
+    locked = Context(client="a", client_alive=True)
+    # No PIN yet: anyone may set one, but only 4 to 8 digits.
+    g = gate()
+    assert g.check("set_pin", {"pin": "1234"}, ground(), locked).args == {"pin": "1234"}
+    assert not g.check("set_pin", {"pin": "12"}, ground(), locked).allowed
+    assert not g.check("set_pin", {"pin": "abcd"}, ground(), locked).allowed
+    assert not g.check("set_pin", {"pin": "1234"}, st(), locked).allowed  # motors on
+    # With a PIN: changing or clearing it needs the unlock.
+    g = gate(teacher_pin="4321")
+    d = g.check("set_pin", {"pin": None}, ground(), locked)
+    assert not d.allowed and "teacher" in d.reason
+    assert g.check("set_pin", {"pin": None}, ground(), ALIVE).args == {"pin": None}
+    # A PIN given when Core started can't be changed from the app.
+    g = gate(teacher_pin="4321", pin_fixed=True)
+    assert not g.check("set_pin", {"pin": "5555"}, ground(), ALIVE).allowed
+
+
 def test_rate_limit():
     g = SafetyGate(rules=ClassRules(max_commands_per_second=3, require_checklist=False))
     results = [g.check("goto", {"north": 0, "east": 0}, st(), ALIVE).allowed for _ in range(5)]

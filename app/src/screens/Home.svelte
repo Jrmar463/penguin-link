@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HelpCard from '../components/help/HelpCard.svelte';
   import { app } from '../lib/app.svelte';
   import { core } from '../lib/core.svelte';
   import { exportProfile, importProfile, newId, practiceProfile, type Profile } from '../lib/profiles';
@@ -95,7 +96,9 @@
         <div class="grow"></div>
         <label class="btn filebtn">Import a profile file<input type="file" accept=".json,application/json" onchange={pickFile} hidden /></label>
       </div>
-      {#if importError}<div class="warn">{importError}</div>{/if}
+      {#if importError}
+        <HelpCard compact onclose={() => (importError = '')} help={{ level: 'warn', what: importError, why: 'Only Penguin Link profile files (.json) can be imported.', steps: ['Check you picked the file someone shared with you.', 'Ask them to export it again from Home.'] }} />
+      {/if}
       {#if imported}
         <div class="import">
           <b>Import "{imported.profile.name}"?</b>

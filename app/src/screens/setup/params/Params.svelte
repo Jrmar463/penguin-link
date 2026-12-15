@@ -19,6 +19,7 @@
     type ParamInfo,
   } from '../../../lib/settingsText';
   import Problems from '../../../components/settings/Problems.svelte';
+  import { ui } from '../../../lib/ui.svelte';
 
   const canEdit = $derived(app.view === 'teacher');
   const PAGE = 80;
@@ -52,6 +53,16 @@
       reboot: !!settings.info[n]?.reboot,
     })),
   );
+
+  // Ctrl K search picked a setting: show just that one, opened up.
+  $effect(() => {
+    const r = ui.reveal;
+    if (!r?.id.startsWith('param:')) return;
+    const name = r.id.slice(6);
+    query = name;
+    onlyChanged = false;
+    open[name] = true;
+  });
 
   $effect(() => {
     void query;
@@ -131,7 +142,7 @@
       {@const i = settings.info[name]}
       {@const value = staged[name] ?? settings.params[name]}
       {@const opts = choices(i)}
-      <li class:staged={name in staged}>
+      <li class:staged={name in staged} data-search-id="param:{name}">
         <button class="name" onclick={() => (open[name] = !open[name])} aria-expanded={!!open[name]}>
           <b>{label(name, i)}</b>
           <span class="mono small muted">{name}</span>

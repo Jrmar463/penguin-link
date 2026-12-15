@@ -52,7 +52,7 @@
 
 <svelte:window onkeydown={onkey} />
 
-<div class="hudview" role="dialog" aria-label="HUD view">
+<div class="hudview keep-dark" role="dialog" aria-label="HUD view">
   <!-- camera stand-in: artificial horizon until the Pi camera stream lands -->
   <div class="cam">
     <div class="horizon" style="transform: rotate({-(s?.roll ?? 0)}deg) translateY({(s?.pitch ?? 0) * 4}px)"></div>
@@ -134,7 +134,7 @@
   .pilot { position: absolute; left: 16px; bottom: 96px; width: 380px; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: rgba(16, 36, 61, 0.92); }
   .pilot p { margin: 0; }
   .map { position: absolute; right: 16px; bottom: 96px; width: 300px; height: 240px; overflow: hidden; transition: all 0.2s; }
-  .map.big { width: 56vw; height: calc(100vh - 250px); }
+  .map.big { width: calc(56vw / var(--zoom, 1)); height: calc(100vh / var(--zoom, 1) - 250px); }
   .mapbtn { position: absolute; right: 8px; top: 8px; min-height: 30px; font-size: 12px; }
   .note { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); }
   footer { position: absolute; left: 0; right: 0; bottom: 0; height: 84px; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: rgba(6, 16, 30, 0.95); border-top: 1px solid var(--line); }

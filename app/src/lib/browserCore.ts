@@ -14,6 +14,8 @@ const within = (a: Box, b: Box): Box => ({
   min_altitude: Math.max(a.min_altitude, b.min_altitude),
   max_speed: Math.min(a.max_speed, b.max_speed),
 });
+/** Settings operations that need the teacher unlock when a PIN is set (Core's gate). */
+const TEACHER_OPS = new Set(['write', 'undo', 'apply', 'reboot', 'rename_backup', 'delete_backup']);
 const TICK = 50;
 const CLIMB = 0.6;
 const DESCEND = 0.4;
@@ -53,6 +55,9 @@ export class BrowserCore {
   #used = 0;
   #msg = 'Practice drone ready';
   #settings = new BrowserSettings();
+  /** Teacher PIN, set from Settings like the real Core (kept for this visit only). */
+  #pin: string | null = null;
+  #unlocked = false;
 
   constructor() {
     setTimeout(() => {
@@ -81,9 +86,14 @@ export class BrowserCore {
   send(raw: string) {
     const m = JSON.parse(raw);
     if (m.type === 'command') this.#emit({ type: 'result', id: m.id, ...this.#command(m.name, m.args ?? {}) });
-    else if (m.type === 'join') this.#emit({ type: 'joined', id: m.id, ok: true, role: m.role });
-    else if (m.type === 'settings')
+    else if (m.type === 'join') {
+      const ok = m.role === 'student' || this.#pin === null || m.pin === this.#pin;
+      this.#emit({ type: 'joined', id: m.id, ok, role: m.role });
+    } else if (m.type === 'settings') {
+      if (this.#pin !== null && !this.#unlocked && TEACHER_OPS.has(m.op))
+        return this.#emit({ type: 'settings', id: m.id, ok: false, error: 'Ask your teacher to unlock settings' });
       this.#settings.handle(m.op, m.args, this.#armed).then((r) => this.#emit({ type: 'settings', id: m.id, ...r }));
+    }
   }
 
   close() {
@@ -115,7 +125,7 @@ export class BrowserCore {
       rc_present: false, radio_required: true, no_controller: false, prearm_ok: true, prearm_messages: [],
       last_message: this.#msg, heartbeat_age: 0.05,
       flight_box: this.#lesson(), class_box: this.#box, student_box: this.#student,
-      unlocked: false, teacher_stop_present: false, events: this.#events.slice(-5), practice: true,
+      unlocked: this.#unlocked, pin_required: this.#pin !== null, teacher_stop_present: false, events: this.#events.slice(-5), practice: true,
       settings: this.#settings.summary(),
     };
   }
@@ -168,9 +178,24 @@ export class BrowserCore {
       }
       case 'land': return this.#land();
       case 'hold': return this.#hold();
-      case 'lock': case 'unlock': return { ok: true };
+      case 'lock': this.#unlocked = false; return { ok: true };
+      case 'unlock':
+        if (this.#pin !== null && String(args.pin ?? '') !== this.#pin) return { ok: false, error: 'That PIN is not right' };
+        this.#unlocked = true;
+        return { ok: true };
+      case 'set_pin': {
+        if (this.#pin !== null && !this.#unlocked) return { ok: false, error: 'Ask your teacher to unlock settings' };
+        if (this.#armed) return { ok: false, error: 'Change the PIN after landing, with the motors off' };
+        const pin = args.pin == null || args.pin === '' ? null : String(args.pin).trim();
+        if (pin !== null && !/^\d{4,8}$/.test(pin)) return { ok: false, error: 'A PIN is 4 to 8 numbers' };
+        this.#pin = pin;
+        this.#unlocked = pin !== null;
+        this.#events.push({ t: Date.now() / 1000, kind: 'pin', text: pin ? 'Teacher PIN set' : 'Teacher PIN removed' });
+        return { ok: true, did: 'set_pin', args: { pin_required: pin !== null } };
+      }
       case 'arm':
         if (this.#armed) return { ok: false, error: 'Already armed' };
+        if (this.#pin !== null && !this.#unlocked) return { ok: false, error: 'Ask your teacher to unlock flying' };
         if (!args.checklist_done) return { ok: false, error: 'Finish the pre-flight checklist first' };
         if (this.#used >= 0.95) return { ok: false, error: 'Battery too low to arm' };
         this.#mode = 'GUIDED'; this.#armed = true; this.#armedAt = performance.now(); this.#flown = false;

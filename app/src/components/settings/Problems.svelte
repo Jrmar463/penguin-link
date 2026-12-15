@@ -1,8 +1,11 @@
 <script lang="ts">
-  // What Core said about a settings change it didn't make: one line per
-  // setting, and a "do it anyway" button when every problem is only a warning.
+  // What Core said about a settings change it didn't make, as a help card:
+  // one line per setting, why it matters, and a "do it anyway" choice when
+  // every problem is only a warning.
   import type { SettingsReply } from '../../lib/core.svelte';
   import { problemLines } from '../../lib/settings.svelte';
+  import { SETTING_WHY, helpForError, type Help } from '../../lib/help';
+  import HelpCard from '../help/HelpCard.svelte';
 
   let { reply, action = 'Save anyway', onOverride, onClose }: {
     reply: SettingsReply;
@@ -10,34 +13,33 @@
     onOverride?: () => void;
     onClose?: () => void;
   } = $props();
-  const lines = $derived(problemLines(reply));
-  const why: Record<string, string> = {
-    range: 'ArduPilot\'s own notes say values like this are unusual. Check it is what you meant.',
-    moved: 'Something else changed it after this. Undo would replace that newer value.',
-    unknown: 'This drone\'s firmware doesn\'t have it. It may be for a different drone or a feature that is off.',
-    readonly: 'The flight controller works this out by itself.',
-    whole: 'The flight controller stores it as a whole number.',
-  };
+
+  const help = $derived.by((): Help => {
+    const lines = problemLines(reply);
+    const kinds = [...new Set(lines.map((l) => l.kind))];
+    const one = lines.length === 1;
+    // A problem with one setting (out of range, read-only...) is explained by its kind;
+    // anything else (no PIN, motors on) is one of Core's refusals.
+    const base: Help = !one
+      ? { level: 'warn', what: reply.error ?? 'Not saved yet' }
+      : SETTING_WHY[lines[0].kind]
+        ? { level: 'warn', what: lines[0].text }
+        : helpForError(lines[0].text);
+    const why = kinds.map((k) => SETTING_WHY[k]).filter(Boolean);
+    const warnOnly = !!(reply.can_override && onOverride);
+    return {
+      ...base,
+      level: warnOnly ? 'warn' : 'stop',
+      items: one ? undefined : lines.map((l) => l.text),
+      why: why.length ? why.join(' ') : base.why,
+      steps: warnOnly
+        ? ['Check the number is the one you meant.', `If it is, press ${action}. If not, change it.`]
+        : base.steps,
+      fix: warnOnly ? { label: action, run: onOverride, teacherOnly: true } : base.fix,
+      alt: onClose ? { label: warnOnly ? 'Change it' : 'OK', run: onClose } : undefined,
+      learn: base.learn ?? (kinds.includes('moved') ? 'undo' : 'setting'),
+    };
+  });
 </script>
 
-<div class="warn box" role="alert">
-  <b>{lines.length > 1 ? reply.error : 'Not saved yet'}</b>
-  <ul>
-    {#each lines as p}
-      <li>{p.text}{#if why[p.kind]}<span class="why"> {why[p.kind]}</span>{/if}</li>
-    {/each}
-  </ul>
-  <div class="row">
-    {#if reply.can_override && onOverride}
-      <button class="btn" onclick={onOverride}>{action}</button>
-    {/if}
-    {#if onClose}<button class="btn ghost" onclick={onClose}>OK</button>{/if}
-  </div>
-</div>
-
-<style>
-  .box { display: flex; flex-direction: column; gap: 6px; }
-  ul { margin: 0; padding-left: 18px; font-weight: 500; }
-  .why { color: var(--text); opacity: 0.8; font-weight: 400; }
-  .row { display: flex; gap: 8px; }
-</style>
+<HelpCard {help} />

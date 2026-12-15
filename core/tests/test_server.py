@@ -77,6 +77,31 @@ def test_pin_protects_settings_and_stop_page_role():
         assert client.get("/stop").status_code == 200
 
 
+def test_pin_set_in_the_app_is_kept(tmp_path):
+    def cmd(ws, i, name, **args):
+        ws.send_json({"type": "command", "id": i, "name": name, "args": args})
+        return next(m for m in iter(ws.receive_json, None) if m["type"] == "result" and m["id"] == i)
+
+    core = Core(FakeAdapter(), SafetyGate(rules=ClassRules()), data_dir=str(tmp_path))
+    client = TestClient(create_app(core))
+    with client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "ping"})
+        assert not client.post("/api/command", json={"name": "set_pin", "args": {"pin": "9999"}}).json()["ok"]
+        assert cmd(ws, 1, "set_pin", pin="2468")["ok"]
+        assert core.unlocked  # the teacher who set it stays unlocked
+        assert cmd(ws, 2, "lock")["ok"]
+        r = cmd(ws, 3, "set_pin", pin=None)
+        assert not r["ok"] and "teacher" in r["error"]
+    # A new Core on the same computer remembers it.
+    again = Core(FakeAdapter(), SafetyGate(rules=ClassRules()), data_dir=str(tmp_path))
+    assert again.gate.rules.teacher_pin == "2468"
+    assert again.state()["pin_required"]
+    # A PIN given at start-up wins over the saved one.
+    fixed = Core(FakeAdapter(), SafetyGate(rules=ClassRules(teacher_pin="1111", pin_fixed=True)), data_dir=str(tmp_path))
+    assert fixed.gate.rules.teacher_pin == "1111"
+
+
 def test_foreign_web_page_cannot_drive():
     fake, client = make()
     with client:
