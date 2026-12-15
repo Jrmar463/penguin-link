@@ -160,6 +160,14 @@ class SafetyGate:
             return Decision(False, "Change settings after landing, with the motors off")
         return Decision(True)
 
+    def check_link(self, state: VehicleState) -> Decision:
+        """May the app change which drone Core talks to? Never with the
+        motors on: dropping the link mid-flight would leave the pilot app
+        blind and start the drone's lost-link failsafe."""
+        if state.armed:
+            return Decision(False, "Land and turn the motors off before changing the connection")
+        return Decision(True)
+
     def _rate_ok(self, client: str | None) -> bool:
         key = client or "-"
         now = time.monotonic()

@@ -13,6 +13,8 @@ import json
 import logging
 import math
 import os
+import socket
+import struct
 import threading
 import time
 from pathlib import Path
@@ -20,6 +22,7 @@ from pathlib import Path
 os.environ.setdefault("MAVLINK20", "1")
 from pymavlink import mavutil  # noqa: E402
 
+from .. import boards  # noqa: E402
 from .base import (  # noqa: E402
     Capabilities,
     CommandError,
@@ -59,6 +62,11 @@ IDENTITY_WAIT = 3.0  # s to wait for AUTOPILOT_VERSION before using the system I
 HEARTBEAT_TIMEOUT = 2.0  # seconds without FC heartbeat = link lost
 RC_TIMEOUT = 1.5  # seconds without live RC channels = no radio
 
+# MAVLink FTP (mavlink.io/en/services/ftp.html), for @SYS/uarts.txt
+FTP_TERMINATE, FTP_OPEN_RO, FTP_READ, FTP_ACK, FTP_NAK = 1, 4, 5, 128, 129
+FTP_EOF = 6
+FTP_CHUNK = 239
+
 
 class ArduPilotAdapter(FirmwareAdapter):
     firmware = Firmware.ARDUPILOT
@@ -71,9 +79,24 @@ class ArduPilotAdapter(FirmwareAdapter):
         motor_test=True,
     )
 
-    def __init__(self, connection: str, baud: int = 921600):
+    def __init__(self, connection: str, baud: int = 921600, usb_product: str = "", sitl: bool | None = None):
+        """``usb_product`` is the USB product string of the port (the hwdef
+        name on ChibiOS boards), which picks the exact board when several
+        share a board ID. ``sitl`` marks the simulator (default: a TCP link
+        to port 5760, SITL's own)."""
         self._url = connection
         self._baud = baud
+        self._usb_product = usb_product
+        self._sitl = connection.endswith(":5760") if sitl is None else sitl
+        self._board_id: int | None = None
+        self._version_seen = False
+        self._ftp_lock = threading.Lock()
+        self._ftp_seq = 0
+        self._ftp_replies: dict[int, tuple] = {}
+        self._fwd: socket.socket | None = None
+        self._fwd_target: tuple[str, int] | None = None
+        self._fwd_count = 0
+        self._fwd_errors = 0
         self._conn = None
         self._target_sys: int | None = None
         self._target_comp = 1
@@ -92,6 +115,7 @@ class ArduPilotAdapter(FirmwareAdapter):
         self._rc_seen = 0.0
         self._uid = ""
         self._first_heartbeat = 0.0
+        self.autopilot: int | None = None  # MAV_AUTOPILOT of the flight controller
 
     # ------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -115,6 +139,7 @@ class ArduPilotAdapter(FirmwareAdapter):
             t.join(timeout=2)
         if self._conn is not None:
             self._conn.close()
+        self.set_forward(None)
 
     def wait_connected(self, timeout: float = 30.0) -> bool:
         with self._cond:
@@ -179,6 +204,8 @@ class ArduPilotAdapter(FirmwareAdapter):
                 continue
             if msg is None or msg.get_type() == "BAD_DATA":
                 continue
+            if self._fwd is not None:
+                self._forward(msg)
             try:
                 self._handle(msg)
             except Exception:
@@ -206,6 +233,7 @@ class ArduPilotAdapter(FirmwareAdapter):
                 if self._target_sys is None:
                     self._target_sys = src
                     self._target_comp = msg.get_srcComponent()
+                    self.autopilot = msg.autopilot
                     first = True
                 if src != self._target_sys:
                     return
@@ -257,6 +285,9 @@ class ArduPilotAdapter(FirmwareAdapter):
             elif t == "GPS_GLOBAL_ORIGIN":
                 s.ekf_origin_set = True
             elif t == "AUTOPILOT_VERSION":
+                # GCS_Common.cpp: board_version = APJ_BOARD_ID << 16 (0 in SITL)
+                self._board_id = (msg.board_version >> 16) or None
+                self._version_seen = True
                 v = msg.flight_sw_version
                 s.firmware_version = f"{v >> 24 & 255}.{v >> 16 & 255}.{v >> 8 & 255}"
                 uid2 = bytes(getattr(msg, "uid2", b"") or b"")
@@ -278,6 +309,10 @@ class ArduPilotAdapter(FirmwareAdapter):
             elif t == "COMMAND_ACK":
                 if msg.result != mav.MAV_RESULT_IN_PROGRESS:
                     self._acks[msg.command] = msg.result
+            elif t == "FILE_TRANSFER_PROTOCOL":
+                p = bytes(msg.payload)
+                seq, session, op, size, req = struct.unpack_from("<HBBBB", p)
+                self._ftp_replies[seq] = (op, session, size, req, p[12 : 12 + size])
             else:
                 return
             self._cond.notify_all()
@@ -422,6 +457,97 @@ class ArduPilotAdapter(FirmwareAdapter):
         if time.monotonic() - self._first_heartbeat < IDENTITY_WAIT:
             return None
         return {"key": f"ardupilot-sys{self._target_sys}", "label": f"ArduPilot drone {self._target_sys}"}
+
+    # ------------------------------------------------------------ board ID
+    def board(self) -> dict | None:
+        """The board, from the board ID in AUTOPILOT_VERSION (boards.py)."""
+        if not self._version_seen:
+            return None
+        if self._sitl and not self._board_id:
+            return {"name": "ArduPilot simulator (SITL)", "firmware": "ardupilot", "source": "sitl",
+                    "board_id": None, "variants": [], "mcu": "", "maker": "", "known": True, "ports": [], "sitl": True}
+        return boards.ardupilot_board(self._board_id, self._usb_product) or boards.unknown_ardupilot(
+            self._board_id, self._usb_product)
+
+    def live_ports(self) -> dict[int, dict] | None:
+        """ArduPilot 4.1+ lists bytes in and out of every port in the virtual
+        file @SYS/uarts.txt, read over MAVLink FTP."""
+        try:
+            return boards.parse_uarts(self.read_file("@SYS/uarts.txt").decode("ascii", "replace"))
+        except CommandError as e:
+            log.info("uarts.txt: %s", e)
+            return None
+
+    def read_file(self, path: str, timeout: float = 3.0) -> bytes:
+        """Read a small file from the flight controller with MAVLink FTP."""
+        with self._ftp_lock:
+            op, session, size, _, data = self._ftp(FTP_OPEN_RO, 0, 0, path.encode(), timeout)
+            if op != FTP_ACK:
+                raise CommandError(f"The flight controller can't open {path}")
+            out = bytearray()
+            try:
+                while len(out) < 64_000:
+                    op, _, size, _, data = self._ftp(FTP_READ, session, len(out), b"", timeout, size=FTP_CHUNK)
+                    if op == FTP_NAK:
+                        if data[:1] == bytes([FTP_EOF]):
+                            break
+                        raise CommandError(f"Reading {path} failed")
+                    out += data
+                    if size < FTP_CHUNK:
+                        break
+            finally:
+                self._ftp_send(FTP_TERMINATE, session, 0, b"")
+            return bytes(out)
+
+    def _ftp_send(self, op: int, session: int, offset: int, data: bytes, size: int | None = None) -> int:
+        target = self._require_link()
+        self._ftp_seq = (self._ftp_seq + 1) & 0xFFFF
+        seq = self._ftp_seq
+        header = struct.pack("<HBBBBBBI", seq, session, op, len(data) if size is None else size, 0, 0, 0, offset)
+        payload = (header + data).ljust(251, b"\0")
+        self._send("file_transfer_protocol_send", 0, target, self._target_comp, payload)
+        return seq
+
+    def _ftp(self, op, session, offset, data, timeout, size=None):
+        for _ in range(3):
+            with self._cond:
+                self._ftp_replies.clear()
+            seq = self._ftp_send(op, session, offset, data, size)
+            want = (seq + 1) & 0xFFFF
+            with self._cond:
+                if self._cond.wait_for(lambda: want in self._ftp_replies, timeout=timeout / 3):
+                    return self._ftp_replies.pop(want)
+        raise CommandError("No answer from the flight controller's file service")
+
+    # ------------------------------------------------------------ forwarding
+    def set_forward(self, target: tuple[str, int] | None) -> None:
+        """Watch-only copy for a backup ground station (QGC's "MAVLink
+        forwarding"). Nothing it sends is passed to the drone, so it can't
+        get around Penguin Core's safety gate."""
+        old, self._fwd = self._fwd, None
+        if old is not None:
+            old.close()
+        self._fwd_target, self._fwd_count, self._fwd_errors = target, 0, 0
+        if target:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setblocking(False)
+            self._fwd = sock
+
+    def _forward(self, msg) -> None:
+        sock, target = self._fwd, self._fwd_target
+        if sock is None or target is None:
+            return
+        try:
+            sock.sendto(msg.get_msgbuf(), target)
+            self._fwd_count += 1
+        except OSError:
+            self._fwd_errors += 1
+
+    def forward_stats(self) -> dict | None:
+        if not self._fwd_target:
+            return None
+        return {"host": self._fwd_target[0], "port": self._fwd_target[1],
+                "sent": self._fwd_count, "errors": self._fwd_errors}
 
     def reboot(self, timeout: float = 5.0) -> None:
         if self.snapshot().armed:

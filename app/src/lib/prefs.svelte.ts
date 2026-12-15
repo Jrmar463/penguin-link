@@ -10,6 +10,8 @@ export type Prefs = UnitSet & {
   /** Percent: 90, 100, 115 or 130. */
   textSize: number;
   language: string;
+  /** Connect by itself when a drone is plugged in (F2). */
+  autoConnect: boolean;
 };
 
 export const TEXT_SIZES = [
@@ -20,7 +22,7 @@ export const TEXT_SIZES = [
 ];
 export const LANGUAGES = [{ v: 'en', label: 'English' }];
 
-export const DEFAULT_PREFS: Prefs = { ...UNIT_SETS.us, theme: 'dark', textSize: 100, language: 'en' };
+export const DEFAULT_PREFS: Prefs = { ...UNIT_SETS.us, theme: 'dark', textSize: 100, language: 'en', autoConnect: true };
 const KEY = 'penguin-link.prefs';
 
 const pick = <T>(v: unknown, ok: readonly T[], d: T): T => (ok.includes(v as T) ? (v as T) : d);
@@ -37,6 +39,7 @@ export function cleanPrefs(raw: unknown): Prefs {
     theme: pick<Theme>(r.theme, ['dark', 'light', 'system'], d.theme),
     textSize: pick(r.textSize, TEXT_SIZES.map((t) => t.v), d.textSize),
     language: pick(r.language, LANGUAGES.map((l) => l.v), d.language),
+    autoConnect: typeof r.autoConnect === 'boolean' ? r.autoConnect : d.autoConnect,
   };
 }
 

@@ -5,6 +5,7 @@
   import { doing } from '../lib/words';
   import { helpForError } from '../lib/help';
   import HelpCard from './help/HelpCard.svelte';
+  import { connect } from '../lib/connect.svelte';
 
   const s = $derived(core.s);
   const u = $derived(app.units);
@@ -23,7 +24,11 @@
 <aside aria-label="Live drone">
   <div class="top">
     <h2>Live drone</h2>
-    {#if core.connected && s}
+    {#if core.connected && core.noDrone}
+      <span class="state">{doing(s)}</span>
+      <span class="small muted">{s?.link?.status === 'identified' ? `Found ${s.link.board?.name ?? 'a board'}, but Penguin Link can't fly it yet.` : s?.link?.auto ? 'Plug in the flight controller with USB and it connects by itself.' : 'Pick a drone to connect.'}</span>
+      <button class="btn" onclick={() => (connect.open = true)}>{s?.link?.status === 'identified' ? 'See why' : 'Connect a drone'}</button>
+    {:else if core.connected && s}
       <span class="state">{doing(s)}</span>
       <div class="tags">
         {#if s.practice}<span class="chip">Practice drone</span>{/if}

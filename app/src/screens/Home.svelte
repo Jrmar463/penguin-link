@@ -5,6 +5,12 @@
   import { exportProfile, importProfile, newId, practiceProfile, type Profile } from '../lib/profiles';
   import { doing } from '../lib/words';
   import { PREVIEW } from '../lib/browserCore';
+  import { connect } from '../lib/connect.svelte';
+  import { portLine } from '../lib/linkHelp';
+
+  // While USB is picked, keep the list of plugged-in boards fresh.
+  $effect(() => (kind === 'usb' ? connect.watch() : undefined));
+  const usbPorts = $derived(connect.ports.filter((p) => p.has_port && (p.kind === 'flight_controller' || p.kind === 'radio')));
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
@@ -14,7 +20,7 @@
   let kind = $state<'practice' | 'wifi' | 'usb'>('practice');
   let name = $state('');
   let address = $state('10.42.0.1');
-  let port = $state('COM3');
+  let port = $state('auto');
   let imported = $state<{ profile: Profile; notes: string[] } | null>(null);
   let importError = $state('');
 
@@ -63,7 +69,7 @@
     path = 'return';
   }
   const where = (p: Profile) =>
-    p.connection.kind === 'practice' ? 'On this laptop' : p.connection.kind === 'wifi' ? `Wi-Fi · ${p.connection.address}` : `USB · ${p.connection.port}`;
+    p.connection.kind === 'practice' ? 'On this laptop' : p.connection.kind === 'wifi' ? `Wi-Fi · ${p.connection.address}` : `USB · ${!p.connection.port || p.connection.port === 'auto' ? 'finds it by itself' : p.connection.port}`;
 </script>
 
 <div class="home">
@@ -72,15 +78,24 @@
     <span class="lead">What would you like to do today?</span>
   </div>
 
-  {#if core.status !== 'off'}
+  {#if core.status !== 'off' && core.noDrone}
+    <div class="hud status">
+      <span class="dot idle"></span>
+      <div class="grow">
+        <b>No drone connected yet</b>
+        <span class="muted">{core.s?.link?.auto ? 'Plug in the flight controller with USB and it connects by itself.' : 'Pick a profile below, or connect a drone.'}</span>
+      </div>
+      <button class="btn" onclick={() => (connect.open = true)}>Connect a drone</button>
+    </div>
+  {:else if core.status !== 'off'}
     <div class="hud status">
       <span class="dot" class:on={core.connected}></span>
       <div class="grow">
-        <b>{app.profile?.drone ?? 'Drone'} {core.connected ? 'is connected' : 'is connecting…'}</b>
-        <span class="muted">{doing(core.s)} · profile "{app.profile?.name}"</span>
+        <b>{app.profile?.drone ?? core.s?.link?.board?.name ?? 'Drone'} {core.connected ? 'is connected' : 'is connecting…'}</b>
+        <span class="muted">{doing(core.s)}{app.profile ? ` · profile "${app.profile.name}"` : ''}</span>
       </div>
       <button class="btn primary" onclick={() => app.go('fly')}>Go fly ›</button>
-      <button class="btn" onclick={() => core.disconnect()}>Disconnect</button>
+      <button class="btn" onclick={() => (connect.local ? connect.disconnect() : core.disconnect())}>Disconnect</button>
     </div>
   {/if}
 
@@ -133,16 +148,23 @@
         <button aria-pressed={kind === 'wifi'} disabled={PREVIEW} onclick={() => (kind = 'wifi')}>
           <b>Penguin on Wi-Fi</b><span>Join the drone's own Wi-Fi first, then connect.</span>
         </button>
-        <button aria-pressed={kind === 'usb'} disabled={PREVIEW} onclick={() => (kind = 'usb')}>
+        <button aria-pressed={kind === 'usb'} onclick={() => (kind = 'usb')}>
           <b>Flight controller on USB</b><span>For setup on the bench. Props off!</span>
         </button>
       </div>
-      {#if PREVIEW}<span class="small muted">This is the online preview: only the practice drone runs here. Real drones need the installed app.</span>{/if}
+      {#if PREVIEW}<span class="small muted">This is the online preview: real drones need the installed app. USB shows pretend boards here.</span>{/if}
       <label class="field"><span class="label">Name for this profile</span><input bind:value={name} placeholder="e.g. Penguin-01, Room 12" /></label>
       {#if kind === 'wifi'}
         <label class="field"><span class="label">Drone address</span><input bind:value={address} /><span class="small muted">The Penguin's hotspot address is printed on its label. Usually 10.42.0.1.</span></label>
       {:else if kind === 'usb'}
-        <label class="field"><span class="label">USB port</span><input bind:value={port} /><span class="small muted">Windows shows it in Device Manager under Ports, like COM3.</span></label>
+        <label class="field">
+          <span class="label">Which board?</span>
+          <select bind:value={port}>
+            <option value="auto">Find it by itself when plugged in</option>
+            {#each usbPorts as p (p.device)}<option value={p.device}>{portLine(p)}</option>{/each}
+          </select>
+          <span class="small muted">{usbPorts.length ? 'Pick the board, or let Penguin Link find it each time.' : 'Plug in the flight controller with a data USB cable. It shows up here.'}</span>
+        </label>
       {/if}
       <div class="row"><div class="grow"></div><button class="btn primary" onclick={create}>Save and connect ›</button></div>
     </section>
@@ -158,6 +180,7 @@
   .status b { font-size: 17px; display: block; }
   .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--amber); }
   .dot.on { background: var(--green); }
+  .dot.idle { background: var(--faint); }
   .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .paths { max-width: 460px; }
   .paths button { min-height: 42px; font-size: 15px; }
