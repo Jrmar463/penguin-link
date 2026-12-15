@@ -1,8 +1,10 @@
 <script lang="ts">
+  import HelpCard from './help/HelpCard.svelte';
   import { app } from '../lib/app.svelte';
   import { PRESETS_FT, presetBox, within } from '../lib/area';
   import type { Box } from '../lib/core.svelte';
-  import { fromUnit, toUnit, snap } from '../lib/units';
+  import { fromSpeed, fromUnit, toSpeed, toUnit, snap } from '../lib/units';
+  import { prefs } from '../lib/prefs.svelte';
 
   let {
     area,
@@ -41,7 +43,7 @@
     onapply(within(b, limit));
   }
   function setSpeed(v: number) {
-    if (Number.isFinite(v) && v > 0) onapply(within({ ...area, max_speed: fromUnit(v, u) }, limit));
+    if (Number.isFinite(v) && v > 0) onapply(within({ ...area, max_speed: fromSpeed(v, prefs.p.speed) }, limit));
   }
 </script>
 
@@ -49,11 +51,13 @@
   <div class="row">
     <b class="grow">{teacher ? 'Class flight area (the limit)' : 'My flight area'}</b>
     <div class="seg units" role="group" aria-label="Units">
-      <button aria-pressed={u === 'ft'} onclick={() => app.updateProfile({ units: 'ft' })}>ft</button>
-      <button aria-pressed={u === 'm'} onclick={() => app.updateProfile({ units: 'm' })}>m</button>
+      <button aria-pressed={u === 'ft'} onclick={() => prefs.set({ length: 'ft' })}>ft</button>
+      <button aria-pressed={u === 'm'} onclick={() => prefs.set({ length: 'm' })}>m</button>
     </div>
   </div>
-  {#if locked}<div class="warn">Locked while the drone is flying. Land first to change the area.</div>{/if}
+  {#if locked}
+    <HelpCard compact help={{ level: 'info', what: 'Locked while the drone is flying.', why: 'Changing the area in the air could suddenly put the drone outside it.', steps: ['Land first, then change the area.'], learn: 'flight-area' }} />
+  {/if}
   {#each dims as d (d.key)}
     <div class="dim">
       <div class="row">
@@ -70,9 +74,9 @@
   {#if teacher}
     <div class="row">
       <span class="grow lbl">Top speed</span>
-      <input type="number" min="0.1" step="0.1" value={Number(toUnit(area.max_speed, u).toFixed(1))} disabled={locked}
+      <input type="number" min="0.1" step="0.1" value={Number(toSpeed(area.max_speed, prefs.p.speed).toFixed(1))} disabled={locked}
         onchange={(e) => setSpeed(+(e.target as HTMLInputElement).value)} aria-label="Top speed" />
-      <span class="muted">{u}/s</span>
+      <span class="muted">{prefs.p.speed}</span>
     </div>
     <div class="presets">
       {#each PRESETS_FT as p}

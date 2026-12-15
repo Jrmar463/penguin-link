@@ -12,7 +12,9 @@ Heartbeat chain (framework doc):
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 import time
 from dataclasses import dataclass
 
@@ -62,6 +64,8 @@ class Core:
         self.adapter = adapter
         self.settings = SettingsEngine(adapter, data_dir)
         self.gate = gate or SafetyGate()
+        self._pin_file = os.path.join(data_dir, "teacher_pin.json") if data_dir else None
+        self._load_pin()
         self.origin = origin
         self.pilot_lost_hold = pilot_lost_hold
         self.pilot_lost_land = pilot_lost_land
@@ -89,6 +93,37 @@ class Core:
         for t in self._tasks:
             t.cancel()
         await asyncio.to_thread(self.adapter.stop)
+
+    # ------------------------------------------------------------ teacher PIN
+    def _load_pin(self) -> None:
+        """A PIN set from the app is kept on this computer between restarts.
+        A PIN given on the command line wins."""
+        rules = self.gate.rules
+        if rules.pin_fixed or rules.teacher_pin is not None or not self._pin_file:
+            return
+        try:
+            with open(self._pin_file, encoding="utf-8") as f:
+                pin = json.load(f).get("pin")
+        except (OSError, ValueError, AttributeError):
+            return
+        if isinstance(pin, str) and pin.isdigit() and 4 <= len(pin) <= 8:
+            rules.teacher_pin = pin
+
+    def _save_pin(self) -> None:
+        if not self._pin_file:
+            return
+        pin = self.gate.rules.teacher_pin
+        try:
+            if pin is None:
+                if os.path.exists(self._pin_file):
+                    os.remove(self._pin_file)
+                return
+            os.makedirs(os.path.dirname(self._pin_file), exist_ok=True)
+            fd = os.open(self._pin_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"pin": pin}, f)
+        except OSError:
+            log.exception("couldn't save the teacher PIN")
 
     # ------------------------------------------------------------ clients
     def join(self, client: str, role: str) -> None:
@@ -131,6 +166,7 @@ class Core:
         d["student_box"] = self.gate.student_box.__dict__ if self.gate.student_box else None
         d["practice"] = bool(getattr(self.adapter, "practice", False))
         d["unlocked"] = self.unlocked
+        d["pin_required"] = self.gate.rules.teacher_pin is not None
         d["teacher_stop_present"] = self._teacher_stop_present()
         d["events"] = self.events[-5:]
         d["settings"] = self.settings.summary()
@@ -245,6 +281,14 @@ class Core:
         if name == "lock":
             self.unlocked = False
             return {"ok": True}
+        if name == "set_pin":
+            pin = decision.args["pin"]
+            self.gate.rules.teacher_pin = pin
+            # Whoever set it stays unlocked, so a new PIN never locks them out.
+            self.unlocked = pin is not None
+            self._save_pin()
+            self._event("pin", "Teacher PIN set" if pin else "Teacher PIN removed")
+            return {"ok": True, "did": name, "args": {"pin_required": pin is not None}}
         if name == "set_box":
             self.gate.apply_box(decision.args["scope"], decision.args["box"])
             box = decision.args["box"]

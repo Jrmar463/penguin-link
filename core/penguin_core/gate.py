@@ -22,7 +22,7 @@ from .adapters.base import VehicleState
 
 COMMANDS = {
     "arm", "disarm", "takeoff", "land", "hold", "goto", "turn", "stop",
-    "unlock", "lock", "set_box",
+    "unlock", "lock", "set_box", "set_pin",
 }
 ALWAYS_ALLOWED = {"land", "hold", "stop", "lock"}  # stopping is never blocked
 
@@ -67,6 +67,8 @@ BOX_FIELDS = ("half_width_north", "half_width_east", "max_altitude", "min_altitu
 @dataclass
 class ClassRules:
     teacher_pin: str | None = None  # None = no PIN needed (home use)
+    # The PIN was given when Core started (--pin), so the app can't change it.
+    pin_fixed: bool = False
     require_checklist: bool = True
     # No-controller mode: box shrinks to this fraction, speed capped.
     no_controller_box_factor: float = 2 / 3
@@ -135,6 +137,8 @@ class SafetyGate:
             return self._check_unlock(dict(args))
         if name == "set_box":
             return self._check_set_box(dict(args), state, ctx)
+        if name == "set_pin":
+            return self._check_set_pin(dict(args), state, ctx)
         if not state.link_ok:
             return Decision(False, "The drone is not connected")
         handler = getattr(self, f"_check_{name}")
@@ -171,6 +175,28 @@ class SafetyGate:
         if pin is not None and str(args.get("pin", "")) != pin:
             return Decision(False, "That PIN is not right")
         return Decision(True)
+
+    def _check_set_pin(self, args: dict, state: VehicleState, ctx: Context) -> Decision:
+        """Set, change or clear the teacher PIN from the app.
+
+        With no PIN yet anyone may set one (the room is in home use until
+        then). Changing or clearing it needs the teacher unlock. A PIN given
+        when Core started stays fixed."""
+        if not ctx.client_alive:
+            return Decision(False, "Set the PIN from the Penguin Link app")
+        if self.rules.pin_fixed:
+            return Decision(False, "This PIN was set when Penguin Core started, so change it there")
+        if self.rules.teacher_pin is not None and not ctx.unlocked:
+            return Decision(False, "Ask your teacher to unlock settings")
+        if state.armed:
+            return Decision(False, "Change the PIN after landing, with the motors off")
+        pin = args.get("pin")
+        if pin is None or pin == "":
+            return Decision(True, args={"pin": None})
+        pin = str(pin).strip()
+        if not (pin.isdigit() and 4 <= len(pin) <= 8):
+            return Decision(False, "A PIN is 4 to 8 numbers")
+        return Decision(True, args={"pin": pin})
 
     def _check_arm(self, args: dict, state: VehicleState, ctx: Context) -> Decision:
         r = self.rules

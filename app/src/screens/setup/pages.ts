@@ -1,6 +1,21 @@
 // The Setup workspace's pages, in the order a new drone is set up.
 // Each page lives in its own folder (setup/ports/, setup/controller/, ...) and is
 // built by one segment of the build plan. Adding a page = one entry here plus its folder.
+import type { Teach } from '../../lib/teach';
+
+/**
+ * Something on a page that Ctrl K search should find. Put
+ * data-search-id={id} on its row in the page, and search scrolls to it and
+ * makes it glow. Use plain words for the label ("Height limit"), and the
+ * firmware's names in words ("FENCE_ALT_MAX").
+ */
+export interface PageSearchEntry {
+  id: string;
+  label: string;
+  words?: string;
+  /** Only a teacher can change it. */
+  teacherOnly?: boolean;
+}
 
 export type SetupPageId = 'ports' | 'controller' | 'sensors' | 'safety' | 'motors' | 'summary';
 
@@ -16,6 +31,10 @@ export interface SetupPage {
   /** Build-plan segment that fills this page. */
   segment: string;
   icon: string;
+  /** "Teach this" notes for the page (lib/teach.ts), added by its segment. */
+  teach?: Teach;
+  /** What Ctrl K finds on this page, added by its segment. */
+  search?: PageSearchEntry[];
 }
 
 export const SETUP_PAGES: SetupPage[] = [
@@ -116,6 +135,7 @@ export interface SetupTool {
   short: string;
   about: string;
   icon: string;
+  search?: PageSearchEntry[];
 }
 
 export const SETUP_TOOLS: SetupTool[] = [
@@ -125,6 +145,12 @@ export const SETUP_TOOLS: SetupTool[] = [
     short: 'Undo, backups, restore',
     about: 'Every change to the drone\'s settings is saved here, so you can undo it. Make a backup before a big change, and restore it any time.',
     icon: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
+    search: [
+      { id: 'history:changes', label: 'Undo a change', words: 'history undo redo changes log' },
+      { id: 'history:backup', label: 'Make a backup', words: 'save snapshot', teacherOnly: false },
+      { id: 'history:load', label: 'Load a settings file', words: 'import param params mission planner qgroundcontrol restore', teacherOnly: true },
+      { id: 'history:baseline', label: 'Compare with the Penguin baseline', words: 'default safe reset', teacherOnly: true },
+    ],
   },
   {
     id: 'params',

@@ -2,6 +2,7 @@
 import { core, coreUrl } from './core.svelte';
 import { BROWSER_PRACTICE_URL, PREVIEW } from './browserCore';
 import { loadProfiles, saveProfiles, type Profile } from './profiles';
+import { prefs } from './prefs.svelte';
 import type { Unit } from './units';
 
 export type Screen = 'home' | 'fly' | 'plan' | 'code' | 'setup' | 'devices' | 'analyze' | 'teach';
@@ -30,8 +31,9 @@ class AppState {
   get profile(): Profile | null {
     return this.profiles.find((p) => p.id === this.profileId) ?? null;
   }
+  /** Distance unit, from Settings (it belongs to this laptop, not the profile). */
   get units(): Unit {
-    return this.profile?.units ?? 'ft';
+    return prefs.p.length;
   }
 
   /** Switch Student/Teacher view. Teacher needs the PIN when the drone has one. */
@@ -40,7 +42,7 @@ class AppState {
     if (v === 'student') {
       this.view = 'student';
       if (core.connected) await core.command('lock');
-    } else if (core.connected && core.hello?.pin_required) {
+    } else if (core.connected && (core.s?.pin_required ?? core.hello?.pin_required)) {
       this.pinAsk = true;
     } else {
       this.view = 'teacher';

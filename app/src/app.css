@@ -1,5 +1,7 @@
-/* Engineering look: blueprint grid, HUD corner brackets, one colour per workspace. */
-:root {
+/* Engineering look: blueprint grid, HUD corner brackets, one colour per workspace.
+   .keep-dark: screens that stay dark in the light theme too (the field map, the HUD),
+   like a cockpit display. */
+:root, .keep-dark {
   --bg: #0a1a2f;
   --bar: #06101e;
   --rail: #081424;
@@ -19,21 +21,63 @@
   --amber-bg: #3b2a12;
   --green: #7cf29a;
   --ws: var(--cyan); /* current workspace colour */
+  --input: #0b1828;
+  --chip: #24476f;
+  --pressed: #1e3d66;
+  --on-pressed: #fff;
+  --strong: #fff; /* brightest text, for "you are here" */
+  --grid: rgba(95, 180, 255, 0.06);
+  --grid2: rgba(95, 180, 255, 0.03);
   --head: 'Chakra Petch', Inter, sans-serif;
   --mono: 'JetBrains Mono', monospace;
   color-scheme: dark;
 }
+
+/* Light theme: for bright classrooms and projectors (QGroundControl calls it
+   the Outdoor palette). Same layout, darker inks so colours stay readable. */
+:root[data-theme='light'] {
+  --bg: #eaf0f7;
+  --bar: #ffffff;
+  --rail: #f4f7fb;
+  --panel: #ffffff;
+  --well: #edf2f8;
+  --line: #cbd7e6;
+  --line2: #a9bcd3;
+  --text: #0c1a2c;
+  --dim: #3f5269;
+  --faint: #5f7189;
+  --cyan: #00799a;
+  --blue: #1f66d1;
+  --link: #1a5fc0;
+  --orange: #c2600a;
+  --red: #c8202a;
+  --amber: #8a5300;
+  --amber-bg: #fff2d9;
+  --green: #17803a;
+  --input: #ffffff;
+  --chip: #dde7f3;
+  --pressed: #ffffff;
+  --on-pressed: #0c1a2c;
+  --strong: #000;
+  --grid: rgba(31, 102, 209, 0.07);
+  --grid2: rgba(31, 102, 209, 0.035);
+  color-scheme: light;
+}
+.keep-dark { color: var(--text); }
+:root[data-theme='light'] .hud { box-shadow: 0 6px 18px rgba(20, 40, 70, 0.1); }
 * { box-sizing: border-box; }
-html, body, #app { margin: 0; height: 100%; }
+html, body { margin: 0; height: 100%; }
+/* Text size from Settings scales everything, like Betaflight's UI zoom. */
+#app { zoom: var(--zoom, 1); height: 100%; }
 body {
   font: 14px/1.35 Inter, system-ui, sans-serif;
   color: var(--text);
   background-color: var(--bg);
   background-image:
-    linear-gradient(rgba(95, 180, 255, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(95, 180, 255, 0.06) 1px, transparent 1px),
-    linear-gradient(rgba(95, 180, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(95, 180, 255, 0.03) 1px, transparent 1px);
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px),
+    linear-gradient(var(--grid2) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid2) 1px, transparent 1px);
   background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px;
   user-select: none;
 }
@@ -44,7 +88,7 @@ button { cursor: pointer; }
 button:disabled { cursor: default; opacity: 0.45; }
 :focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }
 input, select {
-  background: #0b1828; color: var(--text); border: 1px solid var(--line2); border-radius: 8px;
+  background: var(--input); color: var(--text); border: 1px solid var(--line2); border-radius: 8px;
   min-height: 36px; padding: 0 10px; user-select: text;
 }
 input::placeholder { color: var(--faint); }
@@ -63,12 +107,21 @@ input[type='number'] { width: 76px; font-weight: 700; }
 .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--link); }
 .btn.danger { background: #3a1214; border-color: #ff6b6b; color: #ffb4b4; }
-.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #24476f; font-weight: 600; font-size: 13px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--chip); font-weight: 600; font-size: 13px; }
 .seg { display: flex; background: var(--well); border-radius: 10px; padding: 3px; gap: 2px; }
 .seg button { flex: 1; min-height: 32px; border: 0; border-radius: 8px; background: transparent; font-weight: 700; color: var(--dim); padding: 0 10px; }
-.seg button[aria-pressed='true'] { background: #1e3d66; color: #fff; box-shadow: inset 0 -2px 0 var(--ws); }
+.seg button[aria-pressed='true'] { background: var(--pressed); color: var(--on-pressed); box-shadow: inset 0 -2px 0 var(--ws); }
 .muted { color: var(--dim); }
 .small { font-size: 12px; }
+/* Plain warning text. Checks use the help card (components/help/HelpCard.svelte) instead. */
 .warn { padding: 8px 12px; border-radius: 10px; background: var(--amber-bg); border: 1px solid #e08a1e; color: var(--amber); font-weight: 600; font-size: 13px; }
 .label { font-size: 12px; font-weight: 700; color: var(--dim); }
 .mono { font-family: var(--mono); }
+
+/* A row Ctrl K search jumped to glows for a moment. */
+.found { animation: found 0.8s ease-out 3; border-radius: 10px; }
+@keyframes found {
+  0% { box-shadow: 0 0 0 0 transparent; }
+  40% { box-shadow: 0 0 0 3px var(--cyan); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}

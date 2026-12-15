@@ -113,7 +113,7 @@
   {/if}
 
   <div class="cols">
-    <section class="col" aria-labelledby="h-history">
+    <section class="col" aria-labelledby="h-history" data-search-id="history:changes">
       <h2 id="h-history">Changes</h2>
       <p class="small muted">Newest first. Undo puts the settings back the way they were, and Undo itself can be undone.</p>
       {#if settings.history.length === 0}
@@ -157,16 +157,16 @@
     <section class="col" aria-labelledby="h-backups">
       <h2 id="h-backups">Backups</h2>
       <p class="small muted">A backup saves every setting of {core.s?.settings?.drone?.label ?? 'this drone'} in one file. Make one before a big change.</p>
-      <form class="make" onsubmit={(e) => { e.preventDefault(); makeBackup(); }}>
+      <form class="make" data-search-id="history:backup" onsubmit={(e) => { e.preventDefault(); makeBackup(); }}>
         <input placeholder="Name, like Lesson 3" bind:value={backupName} maxlength="80" aria-label="Backup name" />
         <button class="btn primary" disabled={busy === 'backup'}>Make a backup</button>
       </form>
-      <div class="row">
+      <div class="row" data-search-id="history:load">
         <button class="btn" onclick={() => fileInput?.click()}>Load a settings file…</button>
         <input bind:this={fileInput} type="file" accept=".json,.param,.params,.parm,.txt" hidden onchange={loadFile} />
         <span class="small muted">Penguin Link backups, and files from Mission Planner (.param) or QGroundControl (.params).</span>
       </div>
-      <div class="row">
+      <div class="row" data-search-id="history:baseline">
         <button class="btn" onclick={() => showCompare({ against: 'baseline' }, 'Penguin baseline', 'baseline')}>Compare with Penguin baseline</button>
         <span class="small muted">
           The classroom safety setup: what the drone does if it loses the app or the radio, and its height limit

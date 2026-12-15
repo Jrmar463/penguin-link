@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HelpCard from '../components/help/HelpCard.svelte';
   import { app } from '../lib/app.svelte';
   import { core } from '../lib/core.svelte';
   import { field } from '../lib/field.svelte';
@@ -68,7 +69,7 @@
   </div>
 {:else}
   <div class="fly">
-    <div class="mapcol hud">
+    <div class="mapcol hud keep-dark">
       <FieldMap
         limit={field.limit}
         max={field.max}
@@ -138,7 +139,7 @@
           {/if}
         {:else if tab === 'area'}
           {#if field.teacher && field.classPending && app.profile.classBox}
-            <div class="warn">This profile's class area is different from the drone's. <button class="btn ghost" onclick={() => field.pushClass()}>Apply it to the drone</button></div>
+            <HelpCard compact help={{ level: 'info', what: "This profile's class area is different from the drone's.", why: 'The drone uses its own area. The profile has the one saved for this room.', fix: { label: 'Apply it to the drone', run: () => field.pushClass() }, learn: 'flight-area' }} />
           {/if}
           <AreaPanel area={field.area} limit={field.max} locked={field.locked} teacher={field.teacher} hasOwn={!!field.ownBox}
             onapply={(b) => field.apply(b)} onclear={() => field.clearOwn()} />

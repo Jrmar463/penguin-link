@@ -41,7 +41,7 @@ def main() -> None:
         help="fixed EKF origin lat,lon,alt_m for GPS-free drones (the Penguin)."
         " Leave out when the drone has GPS.",
     )
-    p.add_argument("--pin", default=None, help="teacher PIN (unlocks arming and settings)")
+    p.add_argument("--pin", default=None, help="teacher PIN (unlocks arming and settings). Without it, a teacher can set one in the app.")
     p.add_argument(
         "--no-controller",
         choices=["allow", "forbid"],
@@ -60,7 +60,9 @@ def main() -> None:
     if a.origin:
         lat, lon, alt = (float(x) for x in a.origin.split(","))
         origin = Origin(lat, lon, alt)
-    rules = ClassRules(teacher_pin=a.pin, allow_no_controller=a.no_controller == "allow")
+    rules = ClassRules(
+        teacher_pin=a.pin, pin_fixed=a.pin is not None, allow_no_controller=a.no_controller == "allow"
+    )
     if a.connect == "practice":
         from .adapters.practice import PracticeAdapter
 

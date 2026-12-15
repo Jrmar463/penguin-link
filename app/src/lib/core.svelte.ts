@@ -49,6 +49,8 @@ export type DroneState = {
   class_box?: Box;
   student_box?: Box | null;
   unlocked: boolean;
+  /** The drone has a teacher PIN right now (it can be set from the app). */
+  pin_required?: boolean;
   teacher_stop_present: boolean;
   events: CoreEvent[];
   practice?: boolean;

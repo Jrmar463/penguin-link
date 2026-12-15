@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HelpCard from './help/HelpCard.svelte';
   import { app } from '../lib/app.svelte';
   import { core } from '../lib/core.svelte';
   import type { Marker, MarkerKind } from '../lib/profiles';
@@ -77,7 +78,9 @@
         <select value={sel.led} onchange={(e) => update(sel.id, { led: (e.target as HTMLSelectElement).value })}>
           {#each LEDS as l}<option>{l}</option>{/each}
         </select></label>
-      {#if outside(sel)}<div class="warn">{sel.name} is outside the flight area. The drone stops at the edge, so it can't reach it.</div>{/if}
+      {#if outside(sel)}
+        <HelpCard compact help={{ level: 'warn', what: `${sel.name} is outside the flight area.`, why: "The drone stops at the edge, so it can't reach this marker.", steps: ['Drag the marker inside the dashed area.', 'Or ask your teacher to make the area bigger.'], learn: 'flight-area' }} />
+      {/if}
       <div class="row">
         <button class="btn danger" onclick={() => remove(sel.id)}>Remove</button>
         <div class="grow"></div>

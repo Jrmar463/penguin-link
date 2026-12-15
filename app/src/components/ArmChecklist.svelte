@@ -1,5 +1,7 @@
 <script lang="ts">
   import { core } from '../lib/core.svelte';
+  import { helpForError } from '../lib/help';
+  import HelpCard from './help/HelpCard.svelte';
   let { onclose }: { onclose: () => void } = $props();
   const ITEMS = [
     'Propellers are on tight and not chipped',
@@ -27,7 +29,7 @@
     {#each ITEMS as item, i}
       <label class="item"><input type="checkbox" bind:checked={ticked[i]} /> {item}</label>
     {/each}
-    {#if core.note && !core.note.ok}<div class="warn">{core.note.text}</div>{/if}
+    {#if core.note && !core.note.ok}<HelpCard help={helpForError(core.note.text)} compact />{/if}
     <div class="row">
       <button class="btn" onclick={onclose}>Cancel</button>
       <button class="btn primary" disabled={!all || busy} onclick={arm}>{busy ? 'Arming…' : 'Arm motors'}</button>

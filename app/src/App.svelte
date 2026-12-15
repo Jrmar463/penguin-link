@@ -9,8 +9,20 @@
   import Hud from './screens/Hud.svelte';
   import Later from './screens/Later.svelte';
   import Setup from './screens/setup/Setup.svelte';
+  import Search from './components/help/Search.svelte';
+  import AppSettings from './components/help/AppSettings.svelte';
+  import TeachThis from './components/help/TeachThis.svelte';
+  import { prefs } from './lib/prefs.svelte';
 
   const ws = $derived(WORKSPACES.find((w) => w.id === app.screen)!);
+
+  // Theme and text size from Settings apply to the whole page.
+  $effect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = prefs.theme;
+    root.style.setProperty('--zoom', String(prefs.p.textSize / 100));
+    root.lang = prefs.p.language;
+  });
 
   // Leave the HUD automatically once the drone is down and disarmed.
   $effect(() => {
@@ -18,7 +30,7 @@
   });
 </script>
 
-<div class="shell" style="--ws: {app.screen === 'home' ? '#3FE0FF' : ws.color}">
+<div class="shell" style="--ws-raw: {app.screen === 'home' ? '#3FE0FF' : ws.color}">
   <Header />
   <div class="body">
     <Rail />
@@ -38,10 +50,15 @@
   {#if app.hud}
     <Hud />
   {/if}
+  <TeachThis />
+  <AppSettings />
+  <Search />
 </div>
 
 <style>
-  .shell { height: 100%; display: flex; flex-direction: column; min-width: 1100px; }
+  .shell { --ws: var(--ws-raw); height: 100%; display: flex; flex-direction: column; min-width: 1100px; }
   .body { flex: 1; display: flex; min-height: 0; }
   main { flex: 1; min-width: 0; overflow: auto; padding: 20px 24px; display: flex; flex-direction: column; }
+  /* Workspace colours are bright for the dark theme; darken them on white. */
+  :global(:root[data-theme='light']) .shell { --ws: color-mix(in srgb, var(--ws-raw) 58%, #000); }
 </style>
