@@ -36,7 +36,10 @@ program in `src-tauri/binaries`, see the README there).
   ("forward 5 ft", "turn 90°"), fly to a spot, return to start; tape-measure check.
 - **HUD:** full screen with heading and height tapes, the live map (small or big), a Controller /
   Laptop / Autonomous panel, keyboard flying, and STOP, Land and Return to start always pinned.
+- **Setup:** the workspace shell. A page list on the left (Ports, Controller, Sensors, Safety,
+  Motors, Summary) with Next and Back buttons; it reopens the last page. Each page is still empty and
+  says what it will do. Pages live in `app/src/screens/setup/<page>/`.
 - **Safety:** STOP once hovers, twice lands; student areas can only shrink the teacher's; nothing goes
   past 40 × 40 × 40 ft; only the app (not other web pages) can command Core.
 
-Not yet: the camera stream, Plan, Code, Setup, Devices, Analyze and Teach workspaces.
+Not yet: the camera stream, the Setup pages' contents, Plan, Code, Devices, Analyze and Teach workspaces.

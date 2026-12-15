@@ -5,7 +5,7 @@ ArduPilot (the Penguin), PX4 (DEXI 5) and Betaflight (FPV quads), and it's built
 a smart 10-year-old can set up, fly and start coding.
 
 **Status:** the first desktop app build: Home (drone profiles, import/export), Fly (flight area,
-markers, live tracking, exact moves) and the HUD, flying a built-in practice drone or a real
+markers, live tracking, exact moves), the HUD and the Setup workspace shell, flying a built-in practice drone or a real
 Penguin through Penguin Core's safety gate. See [docs/safety.md](docs/safety.md) and
 [docs/desktop-app.md](docs/desktop-app.md).
 

@@ -8,6 +8,7 @@
   import Fly from './screens/Fly.svelte';
   import Hud from './screens/Hud.svelte';
   import Later from './screens/Later.svelte';
+  import Setup from './screens/setup/Setup.svelte';
 
   const ws = $derived(WORKSPACES.find((w) => w.id === app.screen)!);
 
@@ -26,6 +27,8 @@
         <Home />
       {:else if app.screen === 'fly'}
         <Fly />
+      {:else if app.screen === 'setup'}
+        <Setup />
       {:else}
         <Later {ws} />
       {/if}

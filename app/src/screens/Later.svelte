@@ -6,7 +6,7 @@
 <div class="hud later">
   <h1 style="color: {ws.color}">{ws.label}</h1>
   <p>{ws.about}</p>
-  <p class="muted">This workspace is in the design prototype and comes in a later build. Fly is ready now.</p>
+  <p class="muted">This workspace is in the design prototype and comes in a later build. Fly and Setup are open now.</p>
   <button class="btn primary" onclick={() => app.go('fly')}>Go to Fly</button>
 </div>
 

@@ -1,0 +1,120 @@
+// The Setup workspace's pages, in the order a new drone is set up.
+// Each page lives in its own folder (setup/ports/, setup/controller/, ...) and is
+// built by one segment of the build plan. Adding a page = one entry here plus its folder.
+
+export type SetupPageId = 'ports' | 'controller' | 'sensors' | 'safety' | 'motors' | 'summary';
+
+export interface SetupPage {
+  id: SetupPageId;
+  label: string;
+  /** One line under the label in the page list. */
+  short: string;
+  /** What the page is for, in a sentence a student can read. */
+  about: string;
+  /** What the page will let you do, shown while the page is still empty. */
+  coming: string[];
+  /** Build-plan segment that fills this page. */
+  segment: string;
+  icon: string;
+}
+
+export const SETUP_PAGES: SetupPage[] = [
+  {
+    id: 'ports',
+    label: 'Ports',
+    short: 'What is plugged in where',
+    about: 'Tell the flight controller what is wired to each of its ports, so it can talk to the receiver, sensors and the Pi.',
+    coming: [
+      'A drawing of your board with the real pad names',
+      'Pick what is on each port and its speed (baud rate)',
+      'A wiring check that spots two things on one port',
+      'A wiring diagram you can print',
+    ],
+    segment: 'S1',
+    icon: 'M6 3v6M10 3v6M14 3v6M18 3v6M4 9h16v5a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z',
+  },
+  {
+    id: 'controller',
+    label: 'Controller',
+    short: 'Radio sticks and switches',
+    about: 'Connect your radio controller, check each stick moves the right way, and choose what the switches do.',
+    coming: [
+      'Choose the receiver type',
+      'Move each stick when asked, and the channels map themselves',
+      'Signal strength and link quality',
+      'Flight modes on switches, and a gamepad as a controller',
+    ],
+    segment: 'S3',
+    icon: 'M6 8h12a4 4 0 0 1 4 4v2a3 3 0 0 1-5.4 1.8L15 14H9l-1.6 1.8A3 3 0 0 1 2 14v-2a4 4 0 0 1 4-4zM7 10v4M5 12h4M16 11h.01M18 13h.01',
+  },
+  {
+    id: 'sensors',
+    label: 'Sensors',
+    short: 'Frame, level and compass',
+    about: 'Tell the drone its shape and which way the board faces, then calibrate its sensors so it knows which way is up.',
+    coming: [
+      'Frame type and board direction',
+      'Accelerometer, level and compass calibration, with pictures',
+      'Live sensor graphs',
+      'Flow sensor and rangefinder setup with a live check',
+    ],
+    segment: 'S2',
+    icon: 'M12 2v4M12 18v4M2 12h4M18 12h4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 11v2',
+  },
+  {
+    id: 'safety',
+    label: 'Safety',
+    short: 'Failsafes and battery',
+    about: 'Decide what the drone does when something goes wrong, like losing the radio or a low battery.',
+    coming: [
+      'What happens if the radio, the app or the battery runs out',
+      'Height limit and kill switch',
+      '"Why can\'t I fly?" in plain English, with a fix',
+      'Battery sensor setup and a student battery gauge',
+    ],
+    segment: 'S4',
+    icon: 'M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM9 12l2 2 4-4',
+  },
+  {
+    id: 'motors',
+    label: 'Motors',
+    short: 'Motor test and outputs',
+    about: 'Spin each motor on its own to check it is in the right place and turns the right way, with props off.',
+    coming: [
+      'Test one motor at a time, with a picture and a props-off check',
+      'Motor order, ESC protocol and idle speed',
+      'Servo outputs and the claw',
+      'LED strip setup',
+    ],
+    segment: 'S5',
+    icon: 'M12 12m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M12 10c0-4 2-7 4-7s2 3-2 7M14 12c4 0 7 2 7 4s-3 2-7-2M12 14c0 4-2 7-4 7s-2-3 2-7M10 12c-4 0-7-2-7-4s3-2 7 2',
+  },
+  {
+    id: 'summary',
+    label: 'Summary',
+    short: 'Setup Doctor',
+    about: 'See the whole setup at a glance. Setup Doctor checks every page and offers to fix what it finds.',
+    coming: [
+      'The Penguin baseline in one click',
+      'Setup Doctor: runs every check and offers fixes',
+      'Every setting, with plain-English names',
+    ],
+    segment: 'S6',
+    icon: 'M9 4h6v3H9zM7 5H5v16h14V5h-2M8 12l2 2 4-4M8 17h8',
+  },
+];
+
+export function setupPage(id: SetupPageId): SetupPage {
+  return SETUP_PAGES.find((p) => p.id === id)!;
+}
+
+/** The page before or after this one, or null at either end. */
+export function neighbour(id: SetupPageId, step: -1 | 1): SetupPage | null {
+  const i = SETUP_PAGES.findIndex((p) => p.id === id);
+  return SETUP_PAGES[i + step] ?? null;
+}
+
+/** Which page a remembered id opens: unknown ids fall back to the first page. */
+export function restorePage(saved: string | null): SetupPageId {
+  return SETUP_PAGES.some((p) => p.id === saved) ? (saved as SetupPageId) : SETUP_PAGES[0].id;
+}
