@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+from pathlib import Path
 
 import uvicorn
 
@@ -47,6 +48,11 @@ def main() -> None:
         default="allow",
         help="allow flying without a radio (with stricter limits) or forbid it",
     )
+    p.add_argument(
+        "--data",
+        default=str(Path.home() / ".penguin-link"),
+        help="folder for each drone's settings history and backups",
+    )
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args()
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO)
@@ -64,7 +70,9 @@ def main() -> None:
         from .adapters.ardupilot import ArduPilotAdapter
 
         adapter = ArduPilotAdapter(a.connect, a.baud)
-    core = Core(adapter, gate=SafetyGate(rules=rules), origin=origin)
+    # The practice drone starts fresh every time, so its history stays in memory.
+    data = None if a.connect == "practice" else a.data
+    core = Core(adapter, gate=SafetyGate(rules=rules), origin=origin, data_dir=data)
     uvicorn.run(create_app(core, ui_dir=a.ui), host=a.host, port=a.port)
 
 

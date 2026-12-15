@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { neighbour, restorePage, SETUP_PAGES, setupPage } from './pages';
+import { isTool, neighbour, restorePage, SETUP_PAGES, SETUP_TOOLS, setupPage } from './pages';
 
 describe('setup pages', () => {
   it('lists the six pages in setup order', () => {
@@ -23,5 +23,11 @@ describe('setup pages', () => {
     expect(restorePage('nope')).toBe('ports');
     expect(restorePage(null)).toBe('ports');
     expect(setupPage('safety').label).toBe('Safety');
+  });
+  it('lists the settings tools apart from the steps', () => {
+    expect(SETUP_TOOLS.map((t) => t.id)).toEqual(['history', 'params']);
+    expect(isTool('history')).toBe(true);
+    expect(isTool('ports')).toBe(false);
+    expect(restorePage('params')).toBe('params');
   });
 });

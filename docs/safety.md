@@ -39,6 +39,8 @@ Some receivers keep looking "alive" for a while after the radio stops.
 - Arming needs the pre-flight checklist ticked (`checklist_done`) and must come from an app that sends heartbeats.
   A plain HTTP request can't arm.
 - Optional teacher PIN (`--pin`) locks arming and every parameter change until it's entered.
+- Settings change only with the motors off, and every change is recorded with Undo (`settings.py`). A change set is all
+  or nothing, so a half-written setup can't happen.
 - Commands are limited to 5 per second per app. Stop, Hold and Land are never limited.
 
 ## Open items

@@ -21,4 +21,4 @@ asyncio_mode = "auto"
 markers = ["sitl: needs an ArduPilot SITL binary (set PENGUIN_SITL_BIN)"]
 
 [tool.setuptools.package-data]
-penguin_core = ["static/*"]
+penguin_core = ["static/*", "data/*"]

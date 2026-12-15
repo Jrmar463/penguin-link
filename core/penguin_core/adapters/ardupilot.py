@@ -8,11 +8,14 @@ accepts, e.g. ``udpin:0.0.0.0:14551`` (router endpoint on the Pi),
 from __future__ import annotations
 
 import copy
+import functools
+import json
 import logging
 import math
 import os
 import threading
 import time
+from pathlib import Path
 
 os.environ.setdefault("MAVLINK20", "1")
 from pymavlink import mavutil  # noqa: E402
@@ -51,6 +54,8 @@ IN_AIR = {
     mav.MAV_LANDED_STATE_TAKEOFF,
     mav.MAV_LANDED_STATE_LANDING,
 }
+PARAM_META = Path(__file__).parent.parent / "data" / "ardupilot_copter_params.json"
+IDENTITY_WAIT = 3.0  # s to wait for AUTOPILOT_VERSION before using the system ID
 HEARTBEAT_TIMEOUT = 2.0  # seconds without FC heartbeat = link lost
 RC_TIMEOUT = 1.5  # seconds without live RC channels = no radio
 
@@ -85,6 +90,8 @@ class ArduPilotAdapter(FirmwareAdapter):
         # Tests set this to simulate a frozen Core (heartbeats stop, link stays).
         self.pause_heartbeat = False
         self._rc_seen = 0.0
+        self._uid = ""
+        self._first_heartbeat = 0.0
 
     # ------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -208,6 +215,7 @@ class ArduPilotAdapter(FirmwareAdapter):
                 s.mode = mavutil.mode_string_v10(msg)
                 self._cond.notify_all()
             if first:
+                self._first_heartbeat = time.monotonic()
                 log.info("flight controller found: system %s", src)
                 self._on_first_heartbeat()
             return
@@ -251,6 +259,11 @@ class ArduPilotAdapter(FirmwareAdapter):
             elif t == "AUTOPILOT_VERSION":
                 v = msg.flight_sw_version
                 s.firmware_version = f"{v >> 24 & 255}.{v >> 16 & 255}.{v >> 8 & 255}"
+                uid2 = bytes(getattr(msg, "uid2", b"") or b"")
+                if any(uid2):
+                    self._uid = uid2.rstrip(b"\0").hex()
+                elif msg.uid:
+                    self._uid = f"{msg.uid:016x}"
             elif t == "STATUSTEXT":
                 text = msg.text.strip()
                 s.last_message = text
@@ -387,6 +400,34 @@ class ArduPilotAdapter(FirmwareAdapter):
         )
 
     # ------------------------------------------------------------ parameters
+    def param_info(self) -> dict[str, dict]:
+        return _copter_meta()
+
+    def param_is_integer(self, name: str) -> bool:
+        with self._lock:
+            t = self._param_types.get(name.upper())
+        return t is not None and t not in (mav.MAV_PARAM_TYPE_REAL32, mav.MAV_PARAM_TYPE_REAL64)
+
+    def param_progress(self) -> tuple[int, int]:
+        with self._lock:
+            return len(self._params), self._param_count
+
+    def identity(self) -> dict | None:
+        """The board's unique ID from AUTOPILOT_VERSION. Boards that don't
+        send one (and SITL) fall back to the MAVLink system ID."""
+        if self._target_sys is None:
+            return None
+        if self._uid:
+            return {"key": f"ardupilot-{self._uid}", "label": f"ArduPilot drone {self._uid[-6:].upper()}"}
+        if time.monotonic() - self._first_heartbeat < IDENTITY_WAIT:
+            return None
+        return {"key": f"ardupilot-sys{self._target_sys}", "label": f"ArduPilot drone {self._target_sys}"}
+
+    def reboot(self, timeout: float = 5.0) -> None:
+        if self.snapshot().armed:
+            raise CommandError("Restart only with the motors off")
+        self._command(mav.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, 1, timeout=timeout)
+
     def get_params(self) -> dict[str, float]:
         with self._lock:
             return dict(self._params)
@@ -429,3 +470,13 @@ class ArduPilotAdapter(FirmwareAdapter):
                         raise CommandError(f"{name} stored as {stored}, not {value}")
                     return stored
         raise CommandError(f"{name}: no answer from the flight controller")
+
+
+@functools.cache
+def _copter_meta() -> dict[str, dict]:
+    """ArduCopter's own setting descriptions (core/tools/make_param_meta.py)."""
+    try:
+        return json.loads(PARAM_META.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        log.warning("no ArduPilot setting descriptions at %s", PARAM_META)
+        return {}
