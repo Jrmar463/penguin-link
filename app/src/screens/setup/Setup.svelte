@@ -1,7 +1,7 @@
 <script lang="ts">
   // The Setup workspace: page list on the left, the open page on the right.
   import { SETUP_PAGES, neighbour, setupPage, type SetupPageId } from './pages';
-  import { setup } from './setup.svelte';
+  import { setup } from './state.svelte';
   import Ports from './ports/Ports.svelte';
   import Controller from './controller/Controller.svelte';
   import Sensors from './sensors/Sensors.svelte';
