@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DEVICE_CARDS } from '../../screens/devices/cards';
   // Ctrl K search (segment F3): find any setting, page or word by its
   // plain-English name and jump straight to it. See lib/search.ts.
   import { app, WORKSPACES, type Screen } from '../../lib/app.svelte';
@@ -25,6 +26,14 @@
     { id: 'pref:pin', kind: 'app', label: 'Teacher PIN', where: 'Settings', words: 'pin password lock unlock teacher student view code', go: { prefs: 'pin' } },
   ];
 
+  const DEVICE_SEARCH: SearchItem[] = [
+    { id: 'devices:connection', kind: 'setting', label: 'Connect a drone', where: 'Devices', words: 'connect usb plug cable com port serial link switch drone disconnect', go: { screen: 'devices', anchor: 'devices:connection' } },
+    { id: 'devices:auto', kind: 'setting', label: 'Connect by itself when plugged in', where: 'Devices', words: 'auto connect automatic plug in find', go: { screen: 'devices', anchor: 'devices:auto' } },
+    { id: 'devices:manual', kind: 'setting', label: 'Manual link: port, UDP or TCP', where: 'Devices', words: 'manual baud udp tcp 14550 5760 sitl simulator address', teacherOnly: true, go: { screen: 'devices', anchor: 'devices:manual' } },
+    { id: 'devices:board', kind: 'setting', label: 'Flight controller board and ports', where: 'Devices', words: 'board uart serial ports telem gps pins hwdef target which board', go: { screen: 'devices', anchor: 'devices:board' } },
+    ...DEVICE_CARDS.filter((c) => !c.later).map((c) => ({ id: `devices:${c.id}`, kind: 'setting' as const, label: c.label, where: 'Devices', words: c.words, go: { screen: 'devices', anchor: `devices:${c.id}` } })),
+  ];
+
   const STATIC: SearchItem[] = [
     ...WORKSPACES.map((w) => ({ id: `ws:${w.id}`, kind: 'workspace' as const, label: w.label, where: 'Workspace', about: w.about, go: { screen: w.id } })),
     ...SETUP_PAGES.flatMap((p, i) => [
@@ -35,6 +44,7 @@
       { id: `setup:${t.id}`, kind: 'tool' as const, label: t.label, where: 'Setup › Tools', words: t.short, about: t.about, go: { screen: 'setup', setup: t.id } },
       ...(t.search ?? []).map((e) => ({ id: e.id, kind: 'tool' as const, label: e.label, where: `Setup › ${t.label}`, words: e.words, teacherOnly: e.teacherOnly, go: { screen: 'setup', setup: t.id, anchor: e.id } })),
     ]),
+    ...DEVICE_SEARCH,
     ...PREFS,
     ...Object.entries(LEARN).map(([id, e]) => ({ id: `learn:${id}`, kind: 'learn' as const, label: `What is: ${e.title}`, where: 'Learn more', words: `${e.title} ${e.words ?? ''}`, about: e.kid, go: { learn: id } })),
   ];

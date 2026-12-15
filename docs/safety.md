@@ -9,6 +9,10 @@ Safety comes in layers, and each layer still works when the one above it fails.
 | 3. Safety gate | Penguin Core (`gate.py`, `core.py`) | A student program is wrong or malicious |
 | 4. Class rules | Gate + apps | Students click things they shouldn't |
 
+Connection changes (switch drones, disconnect, auto-connect) are refused while the motors are on, and an unplugged cable
+never drops the link while armed. MAVLink forwarding to a backup ground station is watch-only: Core sends a copy and passes
+nothing back, so a second station can't skip the gate.
+
 ## Radio mode vs no-controller mode
 
 Core reads the mode from the flight controller's own setup instead of guessing from radio signals.

@@ -23,6 +23,90 @@ export type SettingsSummary = {
   drone: { key: string; label: string } | null;
 };
 
+/** One serial port on the board, firmware-neutral (core/penguin_core/boards.py). */
+export type BoardPort = {
+  n: number;
+  /** SERIAL1 (ArduPilot) or UART1 (Betaflight). */
+  name: string;
+  /** The chip's own name for it: UART7, USART1, OTG1. */
+  uart: string;
+  /** What the board maker calls it: Telem1, GPS, RC input. */
+  label: string;
+  usb: boolean;
+  tx: string;
+  rx: string;
+  /** Has RTS/CTS flow-control pins. */
+  flow: boolean;
+  dma: boolean;
+  /** What the firmware uses it for out of the box. */
+  default: string;
+  rx_only?: boolean;
+  tx_only?: boolean;
+  /** Betaflight: what the port is set to do now. */
+  functions?: string[];
+};
+
+export type Board = {
+  name: string;
+  firmware: string;
+  firmware_version?: string;
+  /** How we know: board_id (ArduPilot), msp (Betaflight), usb, sitl, practice. */
+  source: string;
+  board_id?: number | string | null;
+  variants: string[];
+  mcu: string;
+  maker: string;
+  /** Found in Penguin Link's board list. */
+  known: boolean;
+  ports: BoardPort[];
+  /** Betaflight boards: the ArduPilot firmware made for the same board. */
+  ardupilot_targets?: string[];
+  practice?: boolean;
+  sitl?: boolean;
+};
+
+/** Bytes moving on one port right now (ArduPilot's @SYS/uarts.txt). */
+export type LivePort = { uart: string; tx_bytes: number; rx_bytes: number; tx_rate: number; rx_rate: number; errors: number; flow: boolean };
+
+/** Something plugged into this computer (core/penguin_core/usb.py). */
+export type UsbPort = {
+  device: string;
+  kind: 'flight_controller' | 'bootloader' | 'dfu' | 'radio' | 'pi' | 'gps' | 'serial_adapter' | 'other';
+  name: string;
+  board: string;
+  firmware: string | null;
+  usb_id: string;
+  manufacturer: string;
+  product: string;
+  description: string;
+  primary: boolean;
+  has_port: boolean;
+  driver_problem: number;
+};
+
+export type LinkSpec =
+  | { kind: 'practice'; radio?: boolean }
+  | { kind: 'serial'; device: string; baud?: number }
+  | { kind: 'udp'; port: number }
+  | { kind: 'tcp'; host: string; port: number };
+
+export type LinkProblem = { code: string; text: string; device: string };
+
+/** Which drone Core is talking to (state.link). */
+export type LinkSummary = {
+  status: 'off' | 'searching' | 'opening' | 'on' | 'identified';
+  auto: boolean;
+  spec: LinkSpec | null;
+  label: string;
+  board: Board | null;
+  problem: LinkProblem | null;
+  /** Things plugged in that need attention: flashing mode, bootloader, no driver. */
+  hints: UsbPort[];
+  forward: { host: string; port: number; sent: number; errors: number } | null;
+  forward_to: [string, number] | null;
+  rev: number;
+};
+
 export type DroneState = {
   link_ok: boolean;
   firmware: string;
@@ -55,6 +139,8 @@ export type DroneState = {
   events: CoreEvent[];
   practice?: boolean;
   settings?: SettingsSummary;
+  /** Older Cores (before F2) leave this out. */
+  link?: LinkSummary;
 };
 
 export type Hello = {
@@ -66,11 +152,14 @@ export type Hello = {
   practice?: boolean;
   hard_max_box?: Box;
   client: string;
+  /** False while Core has no drone (F2). Older Cores leave it out. */
+  connected?: boolean;
 };
 
 export type Result = { ok: boolean; error?: string; did?: string; args?: any };
 export type SettingsProblem = { name: string; kind: string; text: string };
 export type SettingsReply = { ok: boolean; error?: string; problems?: SettingsProblem[]; can_override?: boolean };
+export type LinkReply = { ok: boolean; error?: string; problem?: string; link?: LinkSummary; ports?: UsbPort[]; board?: Board | null; live?: Record<string, LivePort> | null };
 export type Point = { north: number; east: number; altitude: number };
 export type Status = 'off' | 'connecting' | 'on' | 'lost';
 
@@ -175,7 +264,7 @@ export class CoreLink {
       this.#ping = setInterval(() => this.#send({ type: 'ping' }), PING_MS);
     } else if (m.type === 'state') {
       this.#onState(m as DroneState);
-    } else if (m.type === 'result' || m.type === 'joined' || m.type === 'settings') {
+    } else if (m.type === 'result' || m.type === 'joined' || m.type === 'settings' || m.type === 'link') {
       const done = this.#pending.get(m.id);
       if (done) {
         this.#pending.delete(m.id);
@@ -256,6 +345,30 @@ export class CoreLink {
         resolve(r as unknown as SettingsReply & T);
       });
     });
+  }
+
+  /** One Connect request to Core (docs/core-protocol.md, "Connect"). Never throws. */
+  link(op: string, args: Record<string, unknown> = {}, timeoutMs = 15000): Promise<LinkReply> {
+    const id = ++this.#id;
+    return new Promise((resolve) => {
+      if (!this.#send({ type: 'link', id, op, args })) {
+        resolve({ ok: false, error: 'Penguin Link is not running on this laptop yet' });
+        return;
+      }
+      const timer = setTimeout(() => {
+        this.#pending.delete(id);
+        resolve({ ok: false, error: 'No answer from Penguin Core' });
+      }, timeoutMs);
+      this.#pending.set(id, (r) => {
+        clearTimeout(timer);
+        resolve(r as unknown as LinkReply);
+      });
+    });
+  }
+
+  /** Core is up but has no drone yet (F2: Core can wait for the app to pick one). */
+  get noDrone() {
+    return this.status === 'on' && (this.hello?.connected === false || this.s?.link?.status === 'off' || this.s?.link?.status === 'searching' || this.s?.link?.status === 'identified');
   }
 
   join(role: 'student' | 'teacher', pin?: string): Promise<boolean> {

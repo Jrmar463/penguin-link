@@ -155,6 +155,66 @@ export const LEARN: Record<string, LearnEntry> = {
     teacher: 'Use it to rehearse a lesson. Nothing you do there touches a real drone.',
     words: 'simulator sim fake',
   },
+  // Connect and devices (segment F2)
+  link: {
+    title: 'Link (connection)',
+    kid: 'The path messages take between the laptop and the drone. It can be a USB cable, Wi-Fi, or a radio. No link means the app can\'t see or steer the drone.',
+    teacher: 'Penguin Link talks to the drone through Penguin Core. Core runs on this laptop for USB and the practice drone, and on the Penguin\'s Pi for Wi-Fi.',
+    words: 'connect connection connected disconnect usb wifi',
+  },
+  'usb-port': {
+    title: 'USB port name (COM port)',
+    kid: 'When you plug in a flight controller, the computer gives it a name, like COM5 on Windows. Penguin Link finds that name for you.',
+    teacher: 'The number can change when you use a different USB socket. That is normal. Penguin Link matches the drone by its board, not the number.',
+    words: 'com port usb serial device manager ttyacm',
+  },
+  uart: {
+    title: 'UART (serial port on the board)',
+    kid: 'A pair of tiny pads on the flight controller, TX and RX, that send and receive messages. Receivers, GPS and the Pi each plug into one.',
+    teacher: 'ArduPilot numbers them SERIAL1, SERIAL2... The chip calls them UART7, USART1... The board\'s label (Telem1, GPS) tells you which pads to solder to.',
+    words: 'serial uart usart telem port pads',
+  },
+  'board-id': {
+    title: 'Board ID',
+    kid: 'Every kind of flight controller has its own number, like a model number. The firmware tells Penguin Link the number, and Penguin Link looks up the board.',
+    teacher: 'ArduPilot sends it in its AUTOPILOT_VERSION message. Penguin Link has the list for over 260 boards, with every serial port and pin.',
+    words: 'board type model hwdef target',
+  },
+  'flashing-mode': {
+    title: 'Flashing mode (DFU and bootloader)',
+    kid: 'A special mode for putting new firmware on the flight controller. In this mode it can\'t fly or talk to the app.',
+    teacher: 'A board can get stuck in DFU if the BOOT button was held while plugging in, or after a failed flash. Unplug it, wait, and plug it in without touching the button.',
+    words: 'dfu bootloader flash firmware update boot button',
+  },
+  mavlink: {
+    title: 'MAVLink and MSP',
+    kid: 'The languages drones speak: ArduPilot and PX4 speak MAVLink, and Betaflight speaks MSP. Penguin Core understands both, so the app doesn\'t have to.',
+    words: 'protocol msp language',
+  },
+  'drone-wifi': {
+    title: 'The drone\'s own Wi-Fi',
+    kid: 'The Penguin\'s little computer makes its own Wi-Fi network. Your laptop joins it to talk to the drone, then goes back to the school Wi-Fi after.',
+    teacher: 'While on the drone\'s Wi-Fi, the laptop has no internet. That is expected. Its address is usually 10.42.0.1.',
+    words: 'hotspot wifi network join ssid',
+  },
+  'backup-station': {
+    title: 'Backup ground station',
+    kid: 'A second program, like QGroundControl or Mission Planner, that watches the same drone. It can see everything but can\'t steer.',
+    teacher: 'Penguin Link sends it a copy of the drone\'s messages over UDP. Nothing it sends goes to the drone, so it can\'t get around Penguin Core\'s safety checks. Your radio stays the real backup.',
+    words: 'forward forwarding qgroundcontrol mission planner udp copy',
+  },
+  'usb-gadget': {
+    title: 'Drone computer over USB',
+    kid: 'The Penguin\'s Raspberry Pi can pretend to be a network cable when you plug it into the laptop. Then you can set it up even before its Wi-Fi works.',
+    teacher: 'Install rpi-usb-gadget on the Pi and plug into its USB data port (not the power one). The Pi is then at 10.12.194.1.',
+    words: 'pi raspberry gadget usb otg ssh setup',
+  },
+  driver: {
+    title: 'USB driver',
+    kid: 'A small program that tells the computer how to talk to a USB thing. Windows 10 and 11 already have the one flight controllers need.',
+    teacher: 'If Device Manager shows the board with a yellow mark, Windows has no driver for it. That usually means flashing mode (DFU). Flashing tools install their own driver.',
+    words: 'driver windows device manager zadig impulserc winusb',
+  },
 };
 
 /** The entry for an id, or null. */

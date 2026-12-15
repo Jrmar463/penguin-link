@@ -95,6 +95,8 @@ def create_app(
             "pin_required": core.gate.rules.teacher_pin is not None,
             "practice": bool(getattr(a, "practice", False)),
             "hard_max_box": HARD_MAX.__dict__,
+            "connected": not getattr(a, "no_link", False),
+            "link_rev": core.link.rev,
         }
 
     @app.get("/api/hello")
@@ -141,6 +143,11 @@ def create_app(
         """Same requests as the WebSocket "settings" message (core-protocol.md)."""
         return await core.settings_op(op, body or {})
 
+    @app.post("/api/link/{op}")
+    async def post_link(op: str, body: dict | None = None):
+        """Same requests as the WebSocket "link" message (core-protocol.md)."""
+        return await core.link_op(op, body or {})
+
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
         if not origin_ok(sock.headers.get("origin"), sock.headers.get("host")):
@@ -152,7 +159,12 @@ def create_app(
         await sock.send_json({**hello(), "client": client})
 
         async def push_state():
+            rev = core.link.rev
             while True:
+                if core.link.rev != rev:
+                    # A different drone (or none): its firmware and abilities changed.
+                    rev = core.link.rev
+                    await sock.send_json({**hello(), "client": client})
                 await sock.send_json({"type": "state", **core.state()})
                 await asyncio.sleep(1 / STATE_HZ)
 
@@ -162,6 +174,11 @@ def create_app(
             result = await core.settings_op(str(msg.get("op", "")), msg.get("args"), client=client)
             with contextlib.suppress(Exception):
                 await sock.send_json({"type": "settings", "id": msg.get("id"), **result})
+
+        async def link_reply(msg: dict):
+            result = await core.link_op(str(msg.get("op", "")), msg.get("args"), client=client)
+            with contextlib.suppress(Exception):
+                await sock.send_json({"type": "link", "id": msg.get("id"), **result})
 
         pusher = asyncio.create_task(push_state())
         try:
@@ -187,6 +204,13 @@ def create_app(
                     # background so pings (and Stop) keep flowing.
                     core.ping(client)
                     task = asyncio.create_task(settings_reply(msg))
+                    jobs.add(task)
+                    task.add_done_callback(jobs.discard)
+                elif kind == "link":
+                    # Connecting probes the port for a few seconds: answer in
+                    # the background so pings keep flowing.
+                    core.ping(client)
+                    task = asyncio.create_task(link_reply(msg))
                     jobs.add(task)
                     task.add_done_callback(jobs.discard)
                 elif kind == "command":

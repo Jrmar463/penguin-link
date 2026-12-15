@@ -30,6 +30,8 @@ export type Profile = {
   studentBox: Box | null;
   markers: Marker[];
   lastUsed: number;
+  /** Cards shown on the Devices page (F2), besides the ones in use. */
+  devices?: string[];
 };
 
 export const FILE_FORMAT = 'penguin-link-profile';
@@ -126,6 +128,7 @@ function checkProfile(p: any): Profile | null {
     studentBox: isBox(p.studentBox) ? p.studentBox : null,
     markers,
     lastUsed: num(p.lastUsed) ? p.lastUsed : 0,
+    devices: Array.isArray(p.devices) ? p.devices.filter((d: unknown) => typeof d === 'string' && /^[a-z]{1,20}$/.test(d)).slice(0, 20) : undefined,
   };
 }
 

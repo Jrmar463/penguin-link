@@ -59,6 +59,21 @@ export const TEACH: Record<string, Teach> = {
     ],
     words: ['setting', 'undo', 'restart'],
   },
+  devices: {
+    what: 'How the laptop talks to the drone, which flight controller board it has, and the extras it uses. Plug in the flight controller and Penguin Link finds it, connects and names the board and its ports by itself.',
+    say: [
+      'Plug the flight controller into the laptop with USB and watch the top bar: it names the board.',
+      'The ports table shows every plug on the board and what it does now. We use it when wiring the GPS and the radio.',
+      'The drone chip in the top bar switches drones from any screen.',
+    ],
+    mistakes: [
+      'Another program, like Mission Planner or QGroundControl, has the USB port open. Only one program can use it: close the other one.',
+      'Using a charge-only USB cable. If nothing shows up, try another cable.',
+      'Changing the connection with the motors on. Penguin Link refuses until the drone has landed.',
+    ],
+    time: '5 minutes',
+    words: ['link', 'usb-port', 'uart', 'board-id'],
+  },
   'setup/history': {
     what: 'Every settings change, who made it and when, with Undo for each one. Backups save the whole drone in one file.',
     say: [
