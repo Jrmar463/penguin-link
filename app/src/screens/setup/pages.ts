@@ -104,6 +104,43 @@ export const SETUP_PAGES: SetupPage[] = [
   },
 ];
 
+/**
+ * Tools under the page list: they work on every setting at once, so they sit
+ * outside the step-by-step order. Built by segment F1 (the settings engine).
+ */
+export type SetupToolId = 'params' | 'history';
+
+export interface SetupTool {
+  id: SetupToolId;
+  label: string;
+  short: string;
+  about: string;
+  icon: string;
+}
+
+export const SETUP_TOOLS: SetupTool[] = [
+  {
+    id: 'history',
+    label: 'History and backups',
+    short: 'Undo, backups, restore',
+    about: 'Every change to the drone\'s settings is saved here, so you can undo it. Make a backup before a big change, and restore it any time.',
+    icon: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
+  },
+  {
+    id: 'params',
+    label: 'All settings',
+    short: 'Every setting, for teachers',
+    about: 'Every setting the flight controller has, with what it means. Most of the time the pages above are easier; this list is for the rest.',
+    icon: 'M4 6h16M4 12h16M4 18h10',
+  },
+];
+
+export type SetupView = SetupPageId | SetupToolId;
+
+export function isTool(id: SetupView): id is SetupToolId {
+  return SETUP_TOOLS.some((t) => t.id === id);
+}
+
 export function setupPage(id: SetupPageId): SetupPage {
   return SETUP_PAGES.find((p) => p.id === id)!;
 }
@@ -115,6 +152,8 @@ export function neighbour(id: SetupPageId, step: -1 | 1): SetupPage | null {
 }
 
 /** Which page a remembered id opens: unknown ids fall back to the first page. */
-export function restorePage(saved: string | null): SetupPageId {
-  return SETUP_PAGES.some((p) => p.id === saved) ? (saved as SetupPageId) : SETUP_PAGES[0].id;
+export function restorePage(saved: string | null): SetupView {
+  return SETUP_PAGES.some((p) => p.id === saved) || SETUP_TOOLS.some((t) => t.id === saved)
+    ? (saved as SetupView)
+    : SETUP_PAGES[0].id;
 }

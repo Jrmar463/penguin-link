@@ -58,7 +58,8 @@ async def app(core, client="app", role="student"):
 
 async def apply(core, params):
     for name, value in params.items():
-        await core.set_param(name, value)
+        # The baseline's indoor values sit below ArduPilot's usual ranges.
+        await core.set_param(name, value, allow_out_of_range=True)
 
 
 async def take_off(core, client="app", altitude=1.2):
@@ -118,7 +119,7 @@ async def test_params_roundtrip(sitl):
         for no_rc in (False, True):
             for name, value in safety_params(no_rc).items():
                 assert name in params, name
-                assert await core.set_param(name, value) == pytest.approx(value), name
+                assert await core.set_param(name, value, allow_out_of_range=True) == pytest.approx(value), name
 
 
 async def test_app_lost_holds_then_lands(sitl):

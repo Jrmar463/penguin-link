@@ -11,6 +11,18 @@ export type Box = {
 
 export type CoreEvent = { t: number; kind: string; text: string };
 
+/** Core's settings engine, as seen in every state message. */
+export type SettingsSummary = {
+  loaded: boolean;
+  count: number;
+  total: number;
+  /** Goes up whenever the history or the backups change. */
+  rev: number;
+  /** Settings that work only after the drone restarts. */
+  reboot_needed: string[];
+  drone: { key: string; label: string } | null;
+};
+
 export type DroneState = {
   link_ok: boolean;
   firmware: string;
@@ -40,6 +52,7 @@ export type DroneState = {
   teacher_stop_present: boolean;
   events: CoreEvent[];
   practice?: boolean;
+  settings?: SettingsSummary;
 };
 
 export type Hello = {
@@ -54,6 +67,8 @@ export type Hello = {
 };
 
 export type Result = { ok: boolean; error?: string; did?: string; args?: any };
+export type SettingsProblem = { name: string; kind: string; text: string };
+export type SettingsReply = { ok: boolean; error?: string; problems?: SettingsProblem[]; can_override?: boolean };
 export type Point = { north: number; east: number; altitude: number };
 export type Status = 'off' | 'connecting' | 'on' | 'lost';
 
@@ -158,7 +173,7 @@ export class CoreLink {
       this.#ping = setInterval(() => this.#send({ type: 'ping' }), PING_MS);
     } else if (m.type === 'state') {
       this.#onState(m as DroneState);
-    } else if (m.type === 'result' || m.type === 'joined') {
+    } else if (m.type === 'result' || m.type === 'joined' || m.type === 'settings') {
       const done = this.#pending.get(m.id);
       if (done) {
         this.#pending.delete(m.id);
@@ -220,6 +235,25 @@ export class CoreLink {
     }
     this.note = r.ok ? null : { text: r.error ?? `${name} failed`, ok: false, t: Date.now() };
     return r;
+  }
+
+  /** One request to Core's settings engine (docs/core-protocol.md). Never throws. */
+  settings<T = Record<string, any>>(op: string, args: Record<string, unknown> = {}, timeoutMs = 20000): Promise<SettingsReply & T> {
+    const id = ++this.#id;
+    return new Promise((resolve) => {
+      if (!this.#send({ type: 'settings', id, op, args })) {
+        resolve({ ok: false, error: 'Not connected to a drone' } as SettingsReply & T);
+        return;
+      }
+      const timer = setTimeout(() => {
+        this.#pending.delete(id);
+        resolve({ ok: false, error: 'No answer from the drone' } as SettingsReply & T);
+      }, timeoutMs);
+      this.#pending.set(id, (r) => {
+        clearTimeout(timer);
+        resolve(r as unknown as SettingsReply & T);
+      });
+    });
   }
 
   join(role: 'student' | 'teacher', pin?: string): Promise<boolean> {

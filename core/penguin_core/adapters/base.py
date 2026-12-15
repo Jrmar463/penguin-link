@@ -115,6 +115,33 @@ class FirmwareAdapter(abc.ABC):
     def set_param(self, name: str, value: float, timeout: float = 3.0) -> float:
         """Set and confirm a parameter. Returns the value the FC stored."""
 
+    # Optional extras for the settings engine (settings.py). The defaults
+    # keep a bare adapter working; each firmware fills in what it can.
+    def param_info(self) -> dict[str, dict]:
+        """What each setting means, from the firmware's own metadata:
+        ``{NAME: {n: display name, d: description, u: units, r: [low, high],
+        v: {value: label}, b: {bit: label}, reboot, readonly, calibration,
+        volatile, advanced}}``. Empty if the firmware has none."""
+        return {}
+
+    def param_is_integer(self, name: str) -> bool:
+        """True if the FC stores this setting as a whole number."""
+        return False
+
+    def param_progress(self) -> tuple[int, int]:
+        """(settings read so far, settings the FC says it has)."""
+        n = len(self.get_params())
+        return n, n
+
+    def identity(self) -> dict | None:
+        """``{key, label}`` that tells this drone apart from others, so each
+        drone keeps its own history and backups. None until known."""
+        return None
+
+    def reboot(self, timeout: float = 5.0) -> None:
+        """Restart the flight controller (on the ground only)."""
+        raise CommandError("This drone can't be restarted from the app")
+
     # --- flight -----------------------------------------------------------
     @abc.abstractmethod
     def set_mode(self, mode: str, timeout: float = 3.0) -> None: ...

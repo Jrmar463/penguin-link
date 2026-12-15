@@ -3,6 +3,7 @@
 // follows the same safety rules as core/penguin_core (gate.py, practice.py),
 // so the app behaves the same. The real app always uses the real Core.
 import type { Box } from './core.svelte';
+import { BrowserSettings } from './browserSettings';
 
 const HARD_MAX: Box = { half_width_north: 6.096, half_width_east: 6.096, max_altitude: 12.192, min_altitude: 0.3, max_speed: 2 };
 const FIELDS = ['half_width_north', 'half_width_east', 'max_altitude', 'min_altitude', 'max_speed'] as const;
@@ -51,6 +52,7 @@ export class BrowserCore {
   #flown = false;
   #used = 0;
   #msg = 'Practice drone ready';
+  #settings = new BrowserSettings();
 
   constructor() {
     setTimeout(() => {
@@ -80,6 +82,8 @@ export class BrowserCore {
     const m = JSON.parse(raw);
     if (m.type === 'command') this.#emit({ type: 'result', id: m.id, ...this.#command(m.name, m.args ?? {}) });
     else if (m.type === 'join') this.#emit({ type: 'joined', id: m.id, ok: true, role: m.role });
+    else if (m.type === 'settings')
+      this.#settings.handle(m.op, m.args, this.#armed).then((r) => this.#emit({ type: 'settings', id: m.id, ...r }));
   }
 
   close() {
@@ -102,7 +106,7 @@ export class BrowserCore {
   #state() {
     const pct = Math.max(0, Math.round(100 * (1 - this.#used)));
     return {
-      link_ok: true, firmware: 'ardupilot', firmware_version: 'practice', armed: this.#armed, mode: this.#mode,
+      link_ok: performance.now() >= this.#settings.downUntil, firmware: 'ardupilot', firmware_version: 'practice', armed: this.#armed, mode: this.#mode,
       flying: this.#flying, roll: 0, pitch: this.#pitch, yaw: this.#yaw, altitude: Math.round(this.#up * 1000) / 1000,
       north: this.#n, east: this.#e, down: -this.#up,
       x_north: Math.round((this.#n - this.#center.n) * 100) / 100, x_east: Math.round((this.#e - this.#center.e) * 100) / 100,
@@ -112,6 +116,7 @@ export class BrowserCore {
       last_message: this.#msg, heartbeat_age: 0.05,
       flight_box: this.#lesson(), class_box: this.#box, student_box: this.#student,
       unlocked: false, teacher_stop_present: false, events: this.#events.slice(-5), practice: true,
+      settings: this.#settings.summary(),
     };
   }
 

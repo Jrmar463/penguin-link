@@ -8,10 +8,13 @@ for that (see docs/dev-sitl.md).
 """
 from __future__ import annotations
 
+import functools
+import json
 import math
 import random
 import threading
 import time
+from pathlib import Path
 
 from .base import (
     Capabilities,
@@ -28,6 +31,9 @@ YAW_RATE = 45.0  # deg/s
 AUTO_DISARM = 15.0  # s armed on the ground without taking off (DISARM_DELAY)
 FULL, EMPTY = 16.8, 14.0  # 4S pack volts
 FLIGHT_MINUTES = 8.0
+
+SETTINGS_FILE = Path(__file__).parent.parent / "data" / "practice_drone.json"
+REBOOT_SECONDS = 2.0
 
 MODES = {"GUIDED", "LAND", "BRAKE", "LOITER", "STABILIZE", "ALT_HOLD"}
 
@@ -53,7 +59,10 @@ class PracticeAdapter(FirmwareAdapter):
         self._thread: threading.Thread | None = None
         self._rng = random.Random(seed)
         self._drift = drift
-        self._params: dict[str, float] = {
+        # A fresh ArduCopter's real settings (core/tools/make_practice_drone.py),
+        # with the practice drone's own choices on top.
+        self._params: dict[str, float] = dict(_practice_settings()["params"])
+        self._params |= {
             "FS_THR_ENABLE": 1.0 if radio else 0.0,
             "FS_GCS_ENABLE": 1.0,
             "FS_GCS_TIMEOUT": 5.0,
@@ -78,6 +87,7 @@ class PracticeAdapter(FirmwareAdapter):
         self._armed_at = 0.0
         self._flown = False
         self._used = 0.0  # battery fraction used
+        self._down_until = 0.0  # restarting: no link until then
 
     # ------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -95,7 +105,10 @@ class PracticeAdapter(FirmwareAdapter):
 
     def snapshot(self) -> VehicleState:
         with self._lock:
-            return VehicleState(**{**self._s.__dict__, "prearm_messages": list(self._s.prearm_messages)})
+            s = VehicleState(**{**self._s.__dict__, "prearm_messages": list(self._s.prearm_messages)})
+        if time.monotonic() < self._down_until:
+            s.link_ok = False
+        return s
 
     # ------------------------------------------------------------ simulation
     def _loop(self) -> None:
@@ -192,9 +205,30 @@ class PracticeAdapter(FirmwareAdapter):
         with self._lock:
             return self._params.get(name.upper())
 
+    def param_info(self) -> dict[str, dict]:
+        return _practice_settings()["info"]
+
+    def param_is_integer(self, name: str) -> bool:
+        return name.upper() in _practice_settings()["integer"]
+
+    def identity(self) -> dict | None:
+        return {"key": "practice", "label": "Practice drone"}
+
+    def reboot(self, timeout: float = 5.0) -> None:
+        with self._lock:
+            if self._s.armed:
+                raise CommandError("Restart only with the motors off")
+            self._params["STAT_BOOTCNT"] = self._params.get("STAT_BOOTCNT", 0) + 1
+            self._s.last_message = "Restarting"
+        self._down_until = time.monotonic() + REBOOT_SECONDS
+
     def set_param(self, name: str, value: float, timeout: float = 3.0) -> float:
         name = name.upper()
         with self._lock:
+            if name not in self._params:
+                raise CommandError(f"no setting called {name}")
+            if self.param_is_integer(name):
+                value = float(int(value))
             self._params[name] = float(value)
             if name == "FS_THR_ENABLE":
                 self._s.radio_required = value != 0
@@ -269,3 +303,10 @@ class PracticeAdapter(FirmwareAdapter):
 
     def set_ekf_origin(self, lat: float, lon: float, alt_m: float) -> None:
         pass  # the practice drone always knows where it is
+
+
+@functools.cache
+def _practice_settings() -> dict:
+    doc = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    doc["integer"] = set(doc["integer"])
+    return doc

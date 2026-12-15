@@ -1,5 +1,5 @@
 // Which Setup page is open. Remembered between visits and app restarts.
-import { restorePage, type SetupPageId } from './pages';
+import { restorePage, type SetupView } from './pages';
 
 const KEY = 'penguin-link.setup.page';
 
@@ -12,9 +12,9 @@ function load(): string | null {
 }
 
 class SetupState {
-  page = $state<SetupPageId>(restorePage(load()));
+  page = $state<SetupView>(restorePage(load()));
 
-  open(id: SetupPageId) {
+  open(id: SetupView) {
     this.page = id;
     try {
       localStorage.setItem(KEY, id);

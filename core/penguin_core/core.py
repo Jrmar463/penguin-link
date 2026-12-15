@@ -17,7 +17,9 @@ import time
 from dataclasses import dataclass
 
 from .adapters.base import CommandError, FirmwareAdapter
+from .baseline import safety_params
 from .gate import Context, SafetyGate
+from .settings import SettingsEngine, SettingsError, parse_settings_file
 
 log = logging.getLogger(__name__)
 
@@ -51,10 +53,14 @@ class Core:
         origin: Origin | None = None,
         pilot_lost_hold: float = PILOT_LOST_HOLD,
         pilot_lost_land: float = PILOT_LOST_LAND,
+        data_dir: str | None = None,
     ):
         """``origin`` is for GPS-free drones like the Penguin. Leave it None
-        when the drone has GPS, so Core never overrides a real origin."""
+        when the drone has GPS, so Core never overrides a real origin.
+        ``data_dir`` keeps each drone's settings history and backups (None:
+        in memory only, as for the practice drone)."""
         self.adapter = adapter
+        self.settings = SettingsEngine(adapter, data_dir)
         self.gate = gate or SafetyGate()
         self.origin = origin
         self.pilot_lost_hold = pilot_lost_hold
@@ -75,6 +81,7 @@ class Core:
         await asyncio.to_thread(self.adapter.start)
         self._tasks.append(asyncio.create_task(self._supervisor()))
         self._tasks.append(asyncio.create_task(self._read_safety_setup()))
+        self._tasks.append(asyncio.create_task(self._settings_loader()))
         if self.origin is not None:
             self._tasks.append(asyncio.create_task(self._origin_keeper()))
 
@@ -126,6 +133,7 @@ class Core:
         d["unlocked"] = self.unlocked
         d["teacher_stop_present"] = self._teacher_stop_present()
         d["events"] = self.events[-5:]
+        d["settings"] = self.settings.summary()
         return d
 
     # ------------------------------------------------------------ background
@@ -156,6 +164,23 @@ class Core:
                 except CommandError:
                     pass
             await asyncio.sleep(2)
+
+    async def _settings_loader(self) -> None:
+        """Read every setting once connected, like QGroundControl does, and
+        again after the link comes back (the FC may have restarted)."""
+        was_ok = False
+        while True:
+            ok = self.adapter.snapshot().link_ok
+            if was_ok and not ok:
+                self.settings.drone_rebooted()
+            was_ok = ok
+            if ok and not self.settings.loaded and not self.adapter.snapshot().armed:
+                try:
+                    await asyncio.to_thread(self.settings.refresh)
+                except SettingsError as e:
+                    log.info("settings: %s", e)
+                    await asyncio.sleep(3)
+            await asyncio.sleep(1)
 
     async def _supervisor(self) -> None:
         """Watch the pilot app's heartbeats while the drone flies."""
@@ -264,11 +289,138 @@ class Core:
         else:  # gate already rejects unknown names
             raise CommandError(f"Unknown command {name}")
 
-    # Parameter writes need the teacher unlock (or no PIN configured).
+    # ------------------------------------------------------------ settings
     async def fetch_params(self) -> dict[str, float]:
-        return await asyncio.to_thread(self.adapter.fetch_params)
+        await asyncio.to_thread(self.settings.refresh)
+        return self.settings.params()
 
-    async def set_param(self, name: str, value: float) -> float:
-        if self.gate.rules.teacher_pin is not None and not self.unlocked:
-            raise CommandError("Ask your teacher to unlock settings")
-        return await asyncio.to_thread(self.adapter.set_param, name, value)
+    async def set_param(
+        self, name: str, value: float, client: str | None = None, allow_out_of_range: bool = False
+    ) -> float:
+        """One setting, through the gate and into the history."""
+        r = await self.settings_op(
+            "write", {"changes": {name: value}, "allow_out_of_range": allow_out_of_range}, client
+        )
+        if not r["ok"]:
+            raise CommandError(r["error"])
+        return self.settings.params()[name.upper()]
+
+    def _who(self, client: str | None) -> str:
+        c = self.clients.get(client) if client else None
+        return c.role if c else "python"
+
+    async def settings_op(self, op: str, args: dict | None = None, client: str | None = None) -> dict:
+        """One settings request from an app or student code. Reads are always
+        allowed; anything that writes passes the safety gate first. Returns
+        {ok, error, problems, can_override, ...result}."""
+        args = args or {}
+        handler = SETTINGS_OPS.get(op)
+        if handler is None:
+            return {"ok": False, "error": f"Unknown settings request '{op}'"}
+        if op in SETTINGS_TEACHER and self.gate.rules.teacher_pin is not None and not self.unlocked:
+            return {"ok": False, "error": "Ask your teacher to unlock settings"}
+        if op in SETTINGS_WRITES:
+            ctx = Context(client=client, client_alive=self._alive(client), unlocked=self.unlocked)
+            decision = self.gate.check_settings(self.adapter.snapshot(), ctx)
+            if not decision.allowed:
+                return {"ok": False, "error": decision.reason}
+        try:
+            result = await asyncio.to_thread(handler, self, args, self._who(client))
+        except SettingsError as e:
+            return {"ok": False, "error": str(e), "problems": e.problems, "can_override": e.can_override}
+        except CommandError as e:
+            return {"ok": False, "error": str(e)}
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            log.info("settings %s: bad request %r", op, e)
+            return {"ok": False, "error": "That settings request was missing something"}
+        return {"ok": True, **(result or {})}
+
+    # Each handler runs in a worker thread: (core, args, who) -> dict.
+    def _op_list(self, a, who):
+        """Every setting. With ``info`` (the default) also what each one means;
+        apps that have that already pass ``info: false``."""
+        params = self.settings.params()
+        out = {"params": params, **self.settings.summary()}
+        if a.get("info", True):
+            info = self.settings.info()
+            out["info"] = {k: info[k] for k in params if k in info}
+        return out
+
+    def _op_refresh(self, a, who):
+        return self.settings.refresh()
+
+    def _op_write(self, a, who):
+        entry = self.settings.write(
+            dict(a["changes"]), str(a.get("label", ""))[:120], who,
+            allow_out_of_range=bool(a.get("allow_out_of_range")),
+        )
+        return {"entry": entry}
+
+    def _op_undo(self, a, who):
+        return {"entry": self.settings.undo(int(a["entry"]), who, force=bool(a.get("force")))}
+
+    def _op_history(self, a, who):
+        return {"history": self.settings.history()}
+
+    def _op_backups(self, a, who):
+        return {"backups": self.settings.backups()}
+
+    def _op_backup(self, a, who):
+        return {"backup": self.settings.make_backup(str(a.get("name", ""))[:80], who)}
+
+    def _op_get_backup(self, a, who):
+        return {"file": self.settings.backup(str(a["id"]))}
+
+    def _op_rename_backup(self, a, who):
+        return {"backup": self.settings.rename_backup(str(a["id"]), str(a["name"]))}
+
+    def _op_delete_backup(self, a, who):
+        self.settings.delete_backup(str(a["id"]))
+        return {}
+
+    def _op_compare(self, a, who):
+        """Compare the drone with: the Penguin baseline, a saved backup, or a
+        settings file the user picked."""
+        src = a.get("against", "baseline")
+        source_key, meta, check_range = None, {}, True
+        if src == "baseline":
+            mode = a.get("mode") or ("radio" if self.adapter.snapshot().radio_required else "no_controller")
+            wanted = safety_params(no_controller=mode == "no_controller")
+            meta = {"kind": "baseline", "mode": mode}
+            check_range = False  # its indoor values are low on purpose
+        elif src == "backup":
+            doc = self.settings.backup(str(a["id"]))
+            wanted = {k: float(v) for k, v in doc["params"].items()}
+            source_key = (doc.get("drone") or {}).get("key")
+            meta = {"kind": "backup", "name": doc.get("name")}
+        elif src == "file":
+            wanted, meta = parse_settings_file(str(a["text"]))
+            source_key = (meta.get("drone") or {}).get("key") if meta.get("drone") else ""
+        else:
+            raise SettingsError("Compare with the baseline, a backup or a file")
+        return {**self.settings.compare(wanted, source_key, check_range), "source": meta}
+
+    def _op_apply(self, a, who):
+        kind = a.get("kind", "restore")
+        if kind not in ("restore", "baseline"):
+            raise SettingsError("Apply is for a restore or the baseline")
+        # The baseline is Penguin Link's own choice: some of its values are
+        # meant for indoor flying and sit below ArduPilot's usual range
+        # (FENCE_ALT_MAX 2 m, FENCE_MARGIN 0.5 m), so they need no extra OK.
+        entry = self.settings.apply(
+            dict(a["changes"]), str(a.get("label", "Restore"))[:120], who, kind,
+            allow_out_of_range=kind == "baseline" or bool(a.get("allow_out_of_range")),
+        )
+        return {"entry": entry}
+
+    def _op_reboot(self, a, who):
+        self.adapter.reboot()
+        self.settings.drone_rebooted()
+        return {}
+
+
+SETTINGS_OPS = {
+    name.removeprefix("_op_"): fn for name, fn in vars(Core).items() if name.startswith("_op_")
+}
+SETTINGS_WRITES = {"write", "undo", "apply", "reboot"}  # change the drone: full gate check
+SETTINGS_TEACHER = {"rename_backup", "delete_backup"}  # teacher unlock only

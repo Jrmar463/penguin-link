@@ -54,6 +54,7 @@ class CommandIn(BaseModel):
 
 class ParamIn(BaseModel):
     value: float
+    allow_out_of_range: bool = False
 
 
 def create_app(
@@ -126,10 +127,19 @@ def create_app(
     @app.put("/api/params/{name}")
     async def put_param(name: str, body: ParamIn):
         try:
-            value = await core.set_param(name, body.value)
+            value = await core.set_param(name, body.value, allow_out_of_range=body.allow_out_of_range)
         except CommandError as e:
             raise HTTPException(403, str(e)) from e
         return {"name": name.upper(), "value": value}
+
+    @app.get("/api/settings/history")
+    async def get_history():
+        return await core.settings_op("history")
+
+    @app.post("/api/settings/{op}")
+    async def post_settings(op: str, body: dict | None = None):
+        """Same requests as the WebSocket "settings" message (core-protocol.md)."""
+        return await core.settings_op(op, body or {})
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
@@ -145,6 +155,13 @@ def create_app(
             while True:
                 await sock.send_json({"type": "state", **core.state()})
                 await asyncio.sleep(1 / STATE_HZ)
+
+        jobs: set[asyncio.Task] = set()
+
+        async def settings_reply(msg: dict):
+            result = await core.settings_op(str(msg.get("op", "")), msg.get("args"), client=client)
+            with contextlib.suppress(Exception):
+                await sock.send_json({"type": "settings", "id": msg.get("id"), **result})
 
         pusher = asyncio.create_task(push_state())
         try:
@@ -165,6 +182,13 @@ def create_app(
                     await sock.send_json(
                         {"type": "joined", "id": msg.get("id"), "ok": True, "role": role}
                     )
+                elif kind == "settings":
+                    # Reading every setting can take a while: answer in the
+                    # background so pings (and Stop) keep flowing.
+                    core.ping(client)
+                    task = asyncio.create_task(settings_reply(msg))
+                    jobs.add(task)
+                    task.add_done_callback(jobs.discard)
                 elif kind == "command":
                     core.ping(client)
                     result = await core.command(
@@ -177,6 +201,8 @@ def create_app(
             pass
         finally:
             pusher.cancel()
+            for task in jobs:
+                task.cancel()
             core.leave(client)
 
     if ui_dir:

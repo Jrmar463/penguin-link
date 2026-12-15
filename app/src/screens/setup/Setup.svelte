@@ -1,7 +1,13 @@
 <script lang="ts">
   // The Setup workspace: page list on the left, the open page on the right.
-  import { SETUP_PAGES, neighbour, setupPage, type SetupPageId } from './pages';
+  import { SETUP_PAGES, SETUP_TOOLS, isTool, neighbour, setupPage, type SetupPageId, type SetupView } from './pages';
   import { setup } from './state.svelte';
+  import { settings } from '../../lib/settings.svelte';
+  import { core } from '../../lib/core.svelte';
+  import UndoBar from '../../components/settings/UndoBar.svelte';
+  import RebootBanner from '../../components/settings/RebootBanner.svelte';
+  import History from './history/History.svelte';
+  import Params from './params/Params.svelte';
   import Ports from './ports/Ports.svelte';
   import Controller from './controller/Controller.svelte';
   import Sensors from './sensors/Sensors.svelte';
@@ -10,29 +16,40 @@
   import Summary from './summary/Summary.svelte';
   import type { Component } from 'svelte';
 
-  const BODIES: Record<SetupPageId, Component> = {
+  const BODIES: Record<SetupView, Component> = {
     ports: Ports,
     controller: Controller,
     sensors: Sensors,
     safety: Safety,
     motors: Motors,
     summary: Summary,
+    history: History,
+    params: Params,
   };
 
-  const page = $derived(setupPage(setup.page));
-  const index = $derived(SETUP_PAGES.indexOf(page));
-  const prev = $derived(neighbour(setup.page, -1));
-  const next = $derived(neighbour(setup.page, 1));
+  const tool = $derived(isTool(setup.page) ? SETUP_TOOLS.find((t) => t.id === setup.page)! : null);
+  const page = $derived(tool ? null : setupPage(setup.page as SetupPageId));
+  const index = $derived(page ? SETUP_PAGES.indexOf(page) : -1);
+  const prev = $derived(page ? neighbour(page.id, -1) : null);
+  const next = $derived(page ? neighbour(page.id, 1) : null);
   const Body = $derived(BODIES[setup.page]);
+  const ALL: SetupView[] = [...SETUP_PAGES.map((p) => p.id), ...SETUP_TOOLS.map((t) => t.id)];
+
+  // Keep the settings, history and backups in step with Core while Setup is open.
+  $effect(() => {
+    void core.s?.settings?.rev;
+    void core.s?.settings?.loaded;
+    settings.sync();
+  });
 
   const buttons: HTMLButtonElement[] = [];
-  // Up and down arrows move through the page list.
+  // Up and down arrows move through the page list and the tools.
   function key(e: KeyboardEvent, i: number) {
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    const to = SETUP_PAGES[i + step];
+    const to = ALL[i + step];
     if (!step || !to) return;
     e.preventDefault();
-    setup.open(to.id);
+    setup.open(to);
     buttons[i + step]?.focus();
   }
 </script>
@@ -56,15 +73,35 @@
         </li>
       {/each}
     </ol>
+    <h3 class="label tools-head">Tools</h3>
+    <ul class="tools">
+      {#each SETUP_TOOLS as t, j}
+        {@const i = SETUP_PAGES.length + j}
+        <li>
+          <button
+            bind:this={buttons[i]}
+            aria-current={t.id === setup.page ? 'page' : undefined}
+            onclick={() => setup.open(t.id)}
+            onkeydown={(e) => key(e, i)}
+          >
+            <svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={t.icon} /></svg>
+            <span class="txt"><b>{t.label}</b><span class="small">{t.short}</span></span>
+          </button>
+        </li>
+      {/each}
+    </ul>
   </nav>
 
   <section class="hud page" aria-labelledby="setup-title">
     <header>
-      <span class="label">Step {index + 1} of {SETUP_PAGES.length}</span>
-      <h1 id="setup-title">{page.label}</h1>
-      <p>{page.about}</p>
+      <span class="label">{page ? `Step ${index + 1} of ${SETUP_PAGES.length}` : 'Tool'}</span>
+      <h1 id="setup-title">{(page ?? tool)!.label}</h1>
+      <p>{(page ?? tool)!.about}</p>
     </header>
+    <RebootBanner />
     <Body />
+    <UndoBar />
+    {#if page}
     <footer>
       {#if prev}
         <button class="btn" onclick={() => setup.open(prev.id)}>‹ {prev.label}</button>
@@ -74,6 +111,7 @@
         <button class="btn primary" onclick={() => setup.open(next.id)}>Next: {next.label} ›</button>
       {/if}
     </footer>
+    {/if}
   </section>
 </div>
 
@@ -82,13 +120,16 @@
   .list { padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; overflow: auto; }
   .list h2 { font-size: 17px; padding: 0 6px; color: var(--ws); }
   .list p { margin: 0 0 8px; padding: 0 6px; }
-  ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-  ol button {
+  ol, .tools { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .tools-head { margin: 14px 6px 2px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .ico { flex: none; width: 28px; color: var(--dim); }
+  [aria-current='page'] .ico { color: var(--ws); }
+  ol button, .tools button {
     width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 8px; border: 0; border-radius: 10px;
     background: none; text-align: left; color: var(--dim);
   }
-  ol button:hover { background: var(--well); color: var(--text); }
-  ol button[aria-current='page'] { background: color-mix(in srgb, var(--ws) 14%, transparent); color: var(--text); box-shadow: inset 3px 0 0 var(--ws); }
+  ol button:hover, .tools button:hover { background: var(--well); color: var(--text); }
+  ol button[aria-current='page'], .tools button[aria-current='page'] { background: color-mix(in srgb, var(--ws) 14%, transparent); color: var(--text); box-shadow: inset 3px 0 0 var(--ws); }
   .num {
     flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
     border: 2px solid var(--line2); font: 700 14px var(--head); color: var(--dim);

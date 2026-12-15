@@ -140,6 +140,22 @@ class SafetyGate:
         handler = getattr(self, f"_check_{name}")
         return handler(dict(args), state, ctx)
 
+    def check_settings(self, state: VehicleState, ctx: Context | None = None) -> Decision:
+        """May this client change the drone's settings right now?
+
+        Reading is always allowed. Writing (a change, Undo, a restore or a
+        restart) needs the teacher unlock when a PIN is set, a live link, and
+        the motors off: a setting that changes mid-flight can surprise the
+        pilot, and some only take effect after a restart anyway."""
+        ctx = ctx or Context()
+        if self.rules.teacher_pin is not None and not ctx.unlocked:
+            return Decision(False, "Ask your teacher to unlock settings")
+        if not state.link_ok:
+            return Decision(False, "The drone is not connected")
+        if state.armed:
+            return Decision(False, "Change settings after landing, with the motors off")
+        return Decision(True)
+
     def _rate_ok(self, client: str | None) -> bool:
         key = client or "-"
         now = time.monotonic()

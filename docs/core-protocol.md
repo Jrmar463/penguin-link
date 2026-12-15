@@ -55,10 +55,43 @@ and Core replies:
 | `set_box` | `scope` (`class` or `student`), `box` | Changes the flight area, on the ground only. `box` has `half_width_north`, `half_width_east`, `max_altitude`, `min_altitude`, `max_speed` in metres and m/s. `class` needs the teacher unlock when a PIN is set. `student` can only shrink the class box; `box: null` clears it. Nothing can go past 40 x 40 x 40 ft or 2 m/s. |
 | `disarm`  | none | Only allowed on the ground. The apps never disarm in the air; only the radio kill switch does that. |
 
+## Settings
+
+Every change to the drone's settings goes through Core's settings engine (`settings.py`). The app sends
+
+```json
+{"type": "settings", "id": 9, "op": "write", "args": {"changes": {"FENCE_ALT_MAX": 42}, "label": "Safety: height limit"}}
+```
+
+and Core replies `{"type": "settings", "id": 9, "ok": true, ...}`, or `ok: false` with `error`, `problems`
+(`[{name, kind, text}]`, one per setting) and `can_override` (every problem is only a warning, such as a value outside
+ArduPilot's usual range; send again with `allow_out_of_range: true` once the teacher says yes).
+
+| op | args | Notes |
+|----|------|-------|
+| `list` | `info` (default true) | Every setting, plus what each means (`info`: ArduPilot's display name, description, units, range, choices, bits, reboot/read-only/calibration flags). |
+| `refresh` | none | Read every setting from the FC again. Settings changed by another app since are recorded as an `outside` history entry. |
+| `write` | `changes`, `label`, `allow_out_of_range` | All or nothing: if one setting fails, the others are put back. `*_ENABLE` settings are written last. Returns the history `entry`, or `null` if nothing changed. |
+| `undo` | `entry`, `force` | Writes the old values back as a new entry (undoing an Undo is Redo). Refuses, with `can_override`, if a setting changed again since. |
+| `history` | none | Newest first. Each entry: `id`, `t`, `kind` (`change`, `undo`, `restore`, `baseline`, `outside`), `label`, `who`, `changes` (`[{name, old, new}]`), `reboot`, `undo_of`, `undone_by`. |
+| `backup` / `backups` / `get_backup` / `rename_backup` / `delete_backup` | `name`, `id` | One file per backup, per drone. |
+| `compare` | `against`: `baseline` (`mode`), `backup` (`id`) or `file` (`text`: Penguin Link JSON, QGC `.params` or Mission Planner `.param`) | Rows `{name, now, want, pick, status, why}`. Counters, read-only settings and (from another drone) calibration start unticked. |
+| `apply` | `changes`, `label`, `kind` (`restore` or `baseline`) | Makes a backup first, then one undoable entry. |
+| `reboot` | none | Restarts the FC (motors off only). `state.settings.reboot_needed` lists settings waiting for a restart. |
+
+`write`, `undo`, `apply` and `reboot` pass the safety gate (`SafetyGate.check_settings`): teacher unlock when a PIN is set,
+drone connected, motors off. Renaming or deleting a backup needs the teacher unlock. Reading is always allowed.
+
+`state` carries `settings`: `{loaded, count, total, rev, reboot_needed, drone}`. `rev` goes up whenever the history or the
+backups change. History and backups live in `~/.penguin-link/drones/<drone>/` (`--data` changes it); the practice drone
+keeps them in memory.
+
 ## HTTP
 
 `GET /api/hello`, `GET /api/state`, `POST /api/command {name, args}`,
-`GET /api/params`, `POST /api/params/fetch`, `PUT /api/params/{NAME} {value}` (returns 403 while the teacher PIN is locked),
+`GET /api/params`, `POST /api/params/fetch`, `PUT /api/params/{NAME} {value, allow_out_of_range}` (through the settings
+engine, so it shows in the history; 403 with the reason when refused), `GET /api/settings/history`,
+`POST /api/settings/{op}` (the same requests as the `settings` message),
 `GET /stop` (the teacher Stop page).
 
 Only the app may drive the drone. Core refuses WebSocket connections and HTTP writes whose `Origin` is a web page other
