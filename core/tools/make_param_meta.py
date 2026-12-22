@@ -14,7 +14,13 @@ Rebuild it when Penguin Link moves to a new ArduPilot version.
 from __future__ import annotations
 
 import json
+import re
 import sys
+
+
+# ArduPilot opens its serial ports once, at start-up (AP_SerialManager::init), so
+# a new speed needs a restart too. Its notes forget to say so.
+NEEDS_REBOOT = re.compile(r"^SERIAL\d+_BAUD$")
 
 
 def trim(pdef: dict) -> dict:
@@ -55,6 +61,8 @@ def trim(pdef: dict) -> dict:
                     m[short] = 1
             if p.get("User") == "Advanced":
                 m["advanced"] = 1
+            if NEEDS_REBOOT.match(name):
+                m["reboot"] = 1
             out[name] = m
     return dict(sorted(out.items()))
 

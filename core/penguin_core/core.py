@@ -174,6 +174,13 @@ class Core:
                 if board and live and not board.get("ports"):
                     board = {**board, "ports": ports_from_live(live)}
                 return {"ok": True, "board": board, "live": live}
+            if op == "can":
+                bus = int(args.get("bus", 1))
+                if bus not in (1, 2):
+                    return {"ok": False, "error": "Pick CAN port 1 or 2"}
+                if self.adapter.snapshot().armed:
+                    return {"ok": False, "error": "Look for CAN devices after landing, with the motors off"}
+                return {"ok": True, "bus": bus, "devices": await asyncio.to_thread(self.adapter.can_devices, bus)}
             if op == "forward":
                 target = None
                 if args.get("host"):

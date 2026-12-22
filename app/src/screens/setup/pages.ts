@@ -50,6 +50,31 @@ export const SETUP_PAGES: SetupPage[] = [
       'A wiring diagram you can print',
     ],
     segment: 'S1',
+    teach: {
+      what: 'Shows the flight controller, its ports, and the part wired to each one. You choose each part, and the page fills in the job and the speed. It also checks for common wiring mistakes.',
+      say: [
+        'Each part plugs into one port. Find the receiver, the flow sensor and the Pi in the drawing.',
+        'Follow a wire with your finger: TX always goes to RX. One talks, the other listens.',
+        'A green dot means the drone hears that part right now.',
+        'On the practice drone, change the Pi\'s speed and watch what the page says. Then press Fix.',
+      ],
+      mistakes: [
+        'Wiring TX to TX. The port stays quiet. Swap the two wires.',
+        'Changing a port and not restarting. The drone reads its port settings only when it starts.',
+        'Touching wires with the battery in. Unplug the battery and USB first, every time.',
+      ],
+      time: '15 minutes',
+      words: ['port', 'tx-rx', 'baud-rate'],
+    },
+    search: [
+      { id: 'ports:receiver', label: 'Receiver port', words: 'serial rx elrs crsf sbus radio uart rcin', teacherOnly: true },
+      { id: 'ports:pi', label: 'Raspberry Pi port', words: 'serial drone computer companion 921600 mavlink telem uart', teacherOnly: true },
+      { id: 'ports:flow', label: 'Flow sensor port', words: 'serial optical mtf micoair uart', teacherOnly: true },
+      { id: 'ports:gps', label: 'GPS port', words: 'serial uart', teacherOnly: true },
+      { id: 'ports:penguin', label: 'Set up the Penguin\'s ports', words: 'serial wizard quick', teacherOnly: true },
+      { id: 'ports:print', label: 'Print the wiring diagram', words: 'wires pads solder drawing sheet paper' },
+      { id: 'ports:can', label: 'CAN devices', words: 'dronecan uavcan bus node' },
+    ],
     icon: 'M6 3v6M10 3v6M14 3v6M18 3v6M4 9h16v5a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z',
   },
   {

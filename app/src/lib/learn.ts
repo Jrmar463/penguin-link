@@ -174,6 +174,31 @@ export const LEARN: Record<string, LearnEntry> = {
     teacher: 'ArduPilot numbers them SERIAL1, SERIAL2... The chip calls them UART7, USART1... The board\'s label (Telem1, GPS) tells you which pads to solder to.',
     words: 'serial uart usart telem port pads',
   },
+  // Ports (segment S1)
+  'telemetry-radio': {
+    title: 'Telemetry radio',
+    kid: 'A pair of small radios that send the drone\'s messages to the laptop from far away. One sits on the drone and one plugs into the laptop.',
+    teacher: 'The Penguin doesn\'t need one: its Pi and Wi-Fi do this job. Most telemetry radios use 57600.',
+    words: 'sik telemetry 57600 mavlink',
+  },
+  'slow-port': {
+    title: 'Fast and slow ports',
+    kid: 'Fast ports have a helper in the chip that catches every message. Slow ports don\'t, so at top speed they miss some.',
+    teacher: 'The helper is called DMA. A receiver is fine on a slow port. Put the Pi (921600) on a fast one.',
+    words: 'dma nodma',
+  },
+  'flow-control': {
+    title: 'Flow control (RTS and CTS)',
+    kid: 'Two extra wires that say "wait, I\'m full" and "ok, go on". Most parts don\'t have them and work fine without.',
+    teacher: 'Not the same as the flow sensor. ArduPilot\'s setting is BRD_SERn_RTSCTS. Auto is a safe choice; On stops the port if the wires are missing.',
+    words: 'rts cts hardware flow control',
+  },
+  'can-bus': {
+    title: 'CAN plug',
+    kid: 'A plug where many smart parts share the same two wires. Each part has its own number, so they don\'t mix up messages.',
+    teacher: 'ArduPilot uses DroneCAN on it, mostly for GPS and power parts on bigger drones. The Penguin doesn\'t use it.',
+    words: 'dronecan can uavcan bus node',
+  },
   'board-id': {
     title: 'Board ID',
     kid: 'Every kind of flight controller has its own number, like a model number. The firmware tells Penguin Link the number, and Penguin Link looks up the board.',
