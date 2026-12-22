@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Ports (segment S1): the board with its ports, what is plugged into each,
-  // what looks wrong, a wiring diagram to print, and CAN devices. The rules
+  // Ports (segment S1): a list of ports and what is plugged into each, what
+  // looks wrong, a wiring page to print, and CAN devices. The rules
   // are in model.ts, and ArduPilot's own settings in ardupilot.ts.
   import { untrack } from 'svelte';
   import { app } from '../../../lib/app.svelte';
@@ -16,9 +16,9 @@
   import { noticed, recall, remember } from './remember';
   import { printPage, wiringSheet } from './sheet';
   import CanDevices from './CanDevices.svelte';
-  import Drawing from './Drawing.svelte';
+  import Connection from './Connection.svelte';
   import PenguinPorts from './PenguinPorts.svelte';
-  import PortEditor from './PortEditor.svelte';
+  import PortLine from './PortLine.svelte';
 
   const teacher = $derived(app.view === 'teacher');
   const link = $derived(core.s?.link ?? null);
@@ -72,6 +72,8 @@
     parts = recall(drone);
   });
   const rows = $derived<PortRow[]>(settings.loaded ? readPorts(p, settings.info, board, parts, settings.rebootNeeded) : []);
+  const plugs = $derived(rows.filter((r) => !r.usb));
+  const used = $derived(plugs.filter((r) => r.device.id !== 'none'));
   // Remember the Pi and the flow sensor the first time they are seen.
   $effect(() => {
     if (!drone || !rows.length) return;
@@ -110,12 +112,13 @@
       },
     }),
   );
-  const trouble = $derived(checks.filter((c) => c.level !== 'info').flatMap((c) => c.ports));
-  const working = $derived(rows.filter((r) => !r.usb && r.device.id !== 'none').length);
+  const general = $derived(checks.filter((c) => !c.ports.length));
+  const trouble = $derived([...new Set(checks.filter((c) => c.level !== 'info').flatMap((c) => c.ports))]);
+  const working = $derived(used.length);
 
   // ------------------------------------------------- the open port
+  // One at a time, so a beginner looks at one part.
   let picked = $state<number | null>(null);
-  const open = $derived(rows.find((r) => !r.usb && r.n === picked) ?? rows.find((r) => !r.usb && trouble.includes(r.n)) ?? rows.find((r) => !r.usb) ?? null);
   let glow = $state('');
   // Ctrl K picked a part: open the port it is on.
   $effect(() => {
@@ -130,7 +133,7 @@
   });
 
   /** Over Wi-Fi the app reaches the drone through one of these ports. */
-  const appPort = $derived(!!open && link?.spec?.kind !== 'serial' && link?.spec?.kind !== 'practice' && isMavlink(p, open) && (live?.[open.n]?.rx ?? 0) > 0);
+  const appPort = (r: PortRow) => link?.spec?.kind !== 'serial' && link?.spec?.kind !== 'practice' && isMavlink(p, r) && (live?.[r.n]?.rx ?? 0) > 0;
   const missingPart = $derived(PENGUIN_PARTS.some((x) => !rows.some((r) => r.device.id === x)));
   let penguin = $state(false);
   $effect(() => {
@@ -141,14 +144,12 @@
   const canWaiting = $derived(settings.rebootNeeded.some((n) => n.startsWith('CAN_')));
 
   // ------------------------------------------------- the printed sheet
-  let svg = $state<SVGSVGElement | null>(null);
+  let pictures = $state<HTMLElement | null>(null);
   let shown = $state(''); // the page itself, when this window can't print
   function sheet() {
-    const copy = svg!.cloneNode(true) as SVGSVGElement;
-    copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     return wiringSheet(rows, {
       board: board?.name ?? 'your board', drone: settings.summary?.drone?.label ?? '',
-      date: new Date().toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' }), svg: copy.outerHTML,
+      date: new Date().toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' }), pictures: [...pictures!.querySelectorAll('svg')].map((x) => x.outerHTML),
     });
   }
   async function print() {
@@ -172,43 +173,39 @@
   {#if !teacher}<p class="note small">You can look at every port. To change them, switch to <b>Teacher</b> view at the top.</p>{/if}
 
   {#if reply && !reply.ok}<Problems {reply} onClose={() => (reply = null)} />{/if}
-  {#if checks.length}
-    <HelpList helps={checks} />
-  {:else if live && working && !settings.rebootNeeded.length}
+  {#if general.length}<HelpList helps={general} />{/if}
+  {#if trouble.length}
+    <p class="bad" role="status">{trouble.length === 1 ? 'One port needs' : `${trouble.length} ports need`} a look. The help is on its line below.</p>
+  {:else if !checks.length && live && working && !settings.rebootNeeded.length}
     <HelpCard help={{ id: 'ports:ok', level: 'ok', what: `All good: ${working} ${working === 1 ? 'port is' : 'ports are'} set up, and nothing looks wrong.` }} />
   {/if}
 
-  <div class="draw">
-    <Drawing {rows} board={board?.name || 'Flight controller'} selected={open?.n ?? null} {live} {trouble} onselect={(n) => (picked = n)} />
+  <div class="list" role="group" aria-label="Ports">
+    {#each plugs as r (`${drone}:${r.n}`)}
+      <div class="slot" data-search-id={picked === r.n ? glow || 'ports:open' : undefined}>
+        <PortLine
+          row={r} {rows} live={live?.[r.n] ?? null} checks={checks.filter((c) => c.ports.includes(r.n))} open={picked === r.n}
+          ontoggle={() => ((picked = picked === r.n ? null : r.n), (glow = ''))}
+          speeds={SPEEDS} others={otherDevices(settings.info)} appPort={appPort(r)} {save}
+        />
+      </div>
+    {/each}
   </div>
-  <div hidden><Drawing bind:svg {rows} board={board?.name || 'Flight controller'} plain /></div>
-  <div class="legend small">
-    <span class="talk">The drone talks (TX)</span><span class="listen">The drone listens (RX)</span><span class="power">Power</span><span class="ground">Ground</span>
-    <span class="grow"></span>
-    <span class="muted">Shows which pad to use, not where it is on the board.</span>
-  </div>
-
-  {#if open}
-    <div data-search-id={glow || 'ports:open'}>
-      {#key `${drone}:${open.n}`}
-        <PortEditor row={open} {rows} live={live?.[open.n] ?? null} speeds={SPEEDS} others={otherDevices(settings.info)} {appPort} {save} />
-      {/key}
-    </div>
-  {/if}
+  <div hidden bind:this={pictures}>{#each used as r (r.n)}<Connection row={r} />{/each}</div>
 
   {#if teacher && (missingPart || penguin)}<PenguinPorts {rows} {save} />{/if}
 
   <section class="paper" data-search-id="ports:print">
     <div class="grow">
-      <h2>Wiring diagram</h2>
-      <p class="muted">A page with the drawing, every wire, and boxes to tick while you solder.</p>
+      <h2>Wiring page</h2>
+      <p class="muted">A page with a picture for each part, every wire, and boxes to tick while you solder.</p>
     </div>
     <button class="btn" onclick={() => download(`wiring-${(board?.name ?? 'board').replace(/[^\w-]+/g, '-')}.html`, sheet(), 'text/html')}>Save the page</button>
     <button class="btn primary" onclick={print}>Print</button>
     {#if shown}
       <p class="small bad cant" role="status">This window can't print, so here is the page. In the Penguin Link app, Print works.</p>
       <button class="btn" onclick={() => (shown = '')}>Close</button>
-      <iframe title="Wiring diagram" srcdoc={shown}></iframe>
+      <iframe title="Wiring page" srcdoc={shown}></iframe>
     {/if}
   </section>
 
@@ -220,13 +217,8 @@
 <style>
   p { margin: 0; }
   .note { padding: 8px 12px; border-radius: 10px; background: var(--well); border: 1px solid var(--line2); }
-  .draw { overflow-x: auto; flex: none; }
-  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
-  .legend span[class]:not(.grow):not(.muted)::before { content: ''; display: inline-block; width: 18px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; background: var(--c); }
-  .talk { --c: var(--cyan); }
-  .listen { --c: var(--orange); }
-  .power { --c: var(--red); }
-  .ground { --c: var(--faint); }
+  .list { margin: 0; padding: 0; border: 1px solid var(--line2); border-radius: 14px; overflow: hidden; flex: none; }
+  .slot + .slot { border-top: 1px solid var(--line); }
   .grow { flex: 1; }
   .paper { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); }
   h2 { font-size: 17px; }

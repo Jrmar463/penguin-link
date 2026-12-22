@@ -171,7 +171,7 @@ describe('wiring diagram', () => {
     expect(wires(read({ ...FRESH, SERIAL2_PROTOCOL: 16 })[2]).map((w) => w.kind)).toEqual(['listen', 'ground']);
   });
   it('prints every wire, safely', () => {
-    const html = wiringSheet(rows, { board: '<b>X', drone: 'D', date: 'today', svg: '<svg></svg>' });
+    const html = wiringSheet(rows, { board: '<b>X', drone: 'D', date: 'today', pictures: ['<svg></svg>'] });
     expect(html.match(/class="box"/g)).toHaveLength(11);
     expect(html).toContain('PE8');
     expect(html).toContain('never from this port');

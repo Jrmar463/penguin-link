@@ -15,7 +15,7 @@ export type DeviceId = string;
 export interface Device {
   id: DeviceId;
   name: string;
-  /** Short name for the drawing. */
+  /** Short name for the wiring pictures. */
   short: string;
   group: 'Penguin parts' | 'Radio and position' | 'Video' | 'Other' | '';
   /** Which way messages go: both ways, only to the drone's brain, or only from it. */
@@ -206,7 +206,7 @@ export type CheckContext = {
   apply: (edits: Edits, label: string) => unknown;
 };
 
-export type PortCheck = Help & { id: string; /** Ports it is about, to mark them in the drawing. */ ports: number[] };
+export type PortCheck = Help & { id: string; /** Ports it is about, to mark them in the list. */ ports: number[] };
 
 const list = (a: string[]) => (a.length < 2 ? (a[0] ?? '') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 const lower = (s: string) => (/^[A-Z][a-z]/.test(s) && !/^(Raspberry|Lua|Tramp)/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
