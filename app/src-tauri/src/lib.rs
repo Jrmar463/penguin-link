@@ -3,6 +3,8 @@
 //! practice drone and for a flight controller on USB. For a Penguin on
 //! Wi-Fi, the app talks to the Core running on the drone's own Pi instead.
 
+mod wifi;
+
 use std::sync::Mutex;
 use tauri::{Manager, RunEvent, State};
 use tauri_plugin_shell::{process::CommandChild, ShellExt};
@@ -25,11 +27,19 @@ fn valid_port(p: &str) -> bool {
     com || dev
 }
 
-/// Start (or restart) Penguin Core on this laptop.
-/// `target` is "practice" or a USB serial port such as "COM5".
+/// Start Penguin Core on this laptop.
+/// `target` is "none" (Core waits for the app to pick a drone: the usual
+/// way since F2, and a running Core is kept), "auto", "practice" or a USB
+/// serial port such as "COM5" (these two restart Core).
 #[tauri::command]
 fn start_core(app: tauri::AppHandle, core: State<'_, LocalCore>, target: String) -> Result<(), String> {
-    let args: Vec<String> = if target == "practice" {
+    let keep = target == "none" || target == "auto";
+    if keep && core.0.lock().unwrap().is_some() {
+        return Ok(());
+    }
+    let args: Vec<String> = if keep {
+        vec!["--connect".into(), target.clone()]
+    } else if target == "practice" {
         vec!["--connect".into(), "practice".into()]
     } else if valid_port(&target) {
         vec!["--connect".into(), target.clone(), "--baud".into(), "115200".into()]
@@ -55,12 +65,29 @@ fn stop_core(core: State<'_, LocalCore>) {
     kill(&core);
 }
 
+fn network_json(n: &wifi::Network) -> serde_json::Value {
+    serde_json::json!({ "ssid": n.ssid, "signal": n.signal, "secure": n.secure })
+}
+
+/// The Wi-Fi this laptop is on, and the networks it can see.
+#[tauri::command]
+async fn wifi_scan() -> Result<serde_json::Value, String> {
+    let (current, list) = tauri::async_runtime::spawn_blocking(wifi::scan).await.map_err(|e| e.to_string())??;
+    Ok(serde_json::json!({ "current": current, "networks": list.iter().map(network_json).collect::<Vec<_>>() }))
+}
+
+/// Join a Wi-Fi network (the drone's hotspot, or back to the school's).
+#[tauri::command]
+async fn wifi_join(ssid: String, password: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || wifi::join(&ssid, &password)).await.map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .manage(LocalCore::default())
-        .invoke_handler(tauri::generate_handler![start_core, stop_core])
+        .invoke_handler(tauri::generate_handler![start_core, stop_core, wifi_scan, wifi_join])
         .build(tauri::generate_context!())
         .expect("error while building Penguin Link");
     app.run(|handle, event| {

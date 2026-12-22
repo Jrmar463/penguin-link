@@ -9,10 +9,14 @@
   import Hud from './screens/Hud.svelte';
   import Later from './screens/Later.svelte';
   import Setup from './screens/setup/Setup.svelte';
+  import Devices from './screens/devices/Devices.svelte';
+  import ConnectPanel from './components/connect/ConnectPanel.svelte';
+  import { connect } from './lib/connect.svelte';
   import Search from './components/help/Search.svelte';
   import AppSettings from './components/help/AppSettings.svelte';
   import TeachThis from './components/help/TeachThis.svelte';
   import { prefs } from './lib/prefs.svelte';
+  import { untrack } from 'svelte';
 
   const ws = $derived(WORKSPACES.find((w) => w.id === app.screen)!);
 
@@ -22,6 +26,14 @@
     root.dataset.theme = prefs.theme;
     root.style.setProperty('--zoom', String(prefs.p.textSize / 100));
     root.lang = prefs.p.language;
+  });
+
+  // Start this laptop's Penguin Core (or the in-page practice drone) at once,
+  // so plugging in the flight controller connects it with no typing.
+  $effect(() => {
+    untrack(() => {
+      if (!core.url) void connect.ensureLocal();
+    });
   });
 
   // Leave the HUD automatically once the drone is down and disarmed.
@@ -41,6 +53,8 @@
         <Fly />
       {:else if app.screen === 'setup'}
         <Setup />
+      {:else if app.screen === 'devices'}
+        <Devices />
       {:else}
         <Later {ws} />
       {/if}
@@ -50,6 +64,7 @@
   {#if app.hud}
     <Hud />
   {/if}
+  <ConnectPanel />
   <TeachThis />
   <AppSettings />
   <Search />

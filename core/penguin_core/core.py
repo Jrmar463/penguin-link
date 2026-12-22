@@ -15,12 +15,16 @@ import asyncio
 import json
 import logging
 import os
+import re
+import threading
 import time
 from dataclasses import dataclass
 
 from .adapters.base import CommandError, FirmwareAdapter
 from .baseline import safety_params
+from .boards import ports_from_live
 from .gate import Context, SafetyGate
+from .links import LinkError, LinkManager, parse_spec
 from .settings import SettingsEngine, SettingsError, parse_settings_file
 
 log = logging.getLogger(__name__)
@@ -62,7 +66,12 @@ class Core:
         ``data_dir`` keeps each drone's settings history and backups (None:
         in memory only, as for the practice drone)."""
         self.adapter = adapter
+        self.data_dir = data_dir
         self.settings = SettingsEngine(adapter, data_dir)
+        self.link = LinkManager(swap=self._swap, armed=lambda: self.adapter.snapshot().armed,
+                                adapter_now=lambda: self.adapter)
+        self._swap_lock = threading.Lock()
+        self.first_link: dict | None = None  # opened by start() (the --connect option)
         self.gate = gate or SafetyGate()
         self._pin_file = os.path.join(data_dir, "teacher_pin.json") if data_dir else None
         self._load_pin()
@@ -82,17 +91,107 @@ class Core:
 
     # ------------------------------------------------------------ lifecycle
     async def start(self) -> None:
-        await asyncio.to_thread(self.adapter.start)
+        if not getattr(self.adapter, "no_link", False):
+            await asyncio.to_thread(self.adapter.start)
         self._tasks.append(asyncio.create_task(self._supervisor()))
+        self._tasks.append(asyncio.create_task(self._link_loop()))
         self._tasks.append(asyncio.create_task(self._read_safety_setup()))
         self._tasks.append(asyncio.create_task(self._settings_loader()))
         if self.origin is not None:
             self._tasks.append(asyncio.create_task(self._origin_keeper()))
+        if self.first_link:
+            r = await self.link_op("connect", self.first_link)
+            if not r.get("ok"):
+                log.warning("couldn't connect to %s: %s", self.first_link, r)
+        elif self.link.auto:
+            self.link.set_auto(True)
 
     async def stop(self) -> None:
         for t in self._tasks:
             t.cancel()
         await asyncio.to_thread(self.adapter.stop)
+
+    # ------------------------------------------------------------ links
+    def _data_for(self, adapter: FirmwareAdapter) -> str | None:
+        """The practice drone starts fresh every time: its history stays in memory."""
+        return None if getattr(adapter, "practice", False) else self.data_dir
+
+    def _swap(self, adapter: FirmwareAdapter, spec: dict | None) -> None:
+        """Change which drone Core talks to (links.py decides; the gate has
+        already said the motors are off). Blocks: runs in a worker thread."""
+        with self._swap_lock:
+            old = self.adapter
+            if old.snapshot().armed:
+                raise CommandError("Land and turn the motors off before changing the connection")
+            try:
+                old.stop()
+            except Exception:
+                log.exception("stopping the old link failed")
+            adapter.start()
+            self.adapter = adapter
+            self.settings = SettingsEngine(adapter, self._data_for(adapter))
+            self.box_center, self.pilot, self._pilot_action = None, None, ""
+            self._event("link", f"Connected: {spec_label(spec)}" if spec else "Disconnected")
+
+    async def _link_loop(self) -> None:
+        """Auto-connect, and notice a board being unplugged."""
+        while True:
+            try:
+                await asyncio.to_thread(self.link.tick)
+            except Exception:
+                log.exception("link loop error")
+            await asyncio.sleep(1.0)
+
+    async def link_op(self, op: str, args: dict | None = None, client: str | None = None) -> dict:
+        """One Connect request from an app (docs/core-protocol.md, "Connect").
+        Changing the link passes the safety gate: never with the motors on."""
+        args = args or {}
+        if op in LINK_CHANGES:
+            decision = self.gate.check_link(self.adapter.snapshot())
+            if not decision.allowed:
+                return {"ok": False, "error": decision.reason}
+        if op in LINK_TEACHER and self.gate.rules.teacher_pin is not None and not self.unlocked:
+            return {"ok": False, "error": "Ask your teacher to unlock settings"}
+        try:
+            if op == "ports":
+                ports = await asyncio.to_thread(self.link.scan)
+                return {"ok": True, "ports": [p.to_dict() for p in ports]}
+            if op == "connect":
+                spec = parse_spec(args)
+                r = await asyncio.to_thread(self.link.connect, spec)
+                return {"ok": True, **r, "link": self.link.summary()}
+            if op == "disconnect":
+                await asyncio.to_thread(self.link.disconnect)
+                return {"ok": True, "link": self.link.summary()}
+            if op == "auto":
+                await asyncio.to_thread(self.link.set_auto, bool(args.get("on", True)))
+                return {"ok": True, "link": self.link.summary()}
+            if op == "board":
+                board = self.link.summary()["board"]
+                live = None
+                if self.link.status == "on" and args.get("live", True):
+                    live = await asyncio.to_thread(self.adapter.live_ports)
+                if board and live and not board.get("ports"):
+                    board = {**board, "ports": ports_from_live(live)}
+                return {"ok": True, "board": board, "live": live}
+            if op == "forward":
+                target = None
+                if args.get("host"):
+                    host, port = str(args["host"]).strip(), int(args.get("port") or 14550)
+                    if not re.match(r"^[A-Za-z0-9.\-]{1,253}$", host) or not 1024 <= port <= 65535:
+                        return {"ok": False, "error": "That address doesn't look right. Try 192.168.1.20 and port 14550"}
+                    target = (host, port)
+                await asyncio.to_thread(self.link.set_forward, target)
+                self._event("forward", f"Sending a copy to {target[0]}:{target[1]}" if target else "Stopped sending a copy")
+                return {"ok": True, "link": self.link.summary()}
+        except LinkError as e:
+            return {"ok": False, "error": str(e)}
+        except CommandError as e:
+            return {"ok": False, "error": str(e)}
+        except (TypeError, ValueError) as e:
+            log.info("link %s: bad request %r", op, e)
+            return {"ok": False, "error": "That connect request was missing something"}
+        return {"ok": False, "error": f"Unknown connect request '{op}'"}
 
     # ------------------------------------------------------------ teacher PIN
     def _load_pin(self) -> None:
@@ -170,6 +269,7 @@ class Core:
         d["teacher_stop_present"] = self._teacher_stop_present()
         d["events"] = self.events[-5:]
         d["settings"] = self.settings.summary()
+        d["link"] = self.link.summary()
         return d
 
     # ------------------------------------------------------------ background
@@ -461,6 +561,16 @@ class Core:
         self.adapter.reboot()
         self.settings.drone_rebooted()
         return {}
+
+
+LINK_CHANGES = {"connect", "disconnect", "auto"}  # change which drone Core talks to
+LINK_TEACHER = {"forward"}  # teacher unlock only
+
+
+def spec_label(spec: dict | None) -> str:
+    from .links import label
+
+    return label(spec)
 
 
 SETTINGS_OPS = {

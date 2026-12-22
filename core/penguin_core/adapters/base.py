@@ -142,6 +142,25 @@ class FirmwareAdapter(abc.ABC):
         """Restart the flight controller (on the ground only)."""
         raise CommandError("This drone can't be restarted from the app")
 
+    # Optional extras for Connect and board ID (links.py, boards.py).
+    def board(self) -> dict | None:
+        """Which board this is and its serial ports (boards.py shapes it).
+        None until known."""
+        return None
+
+    def live_ports(self) -> dict[int, dict] | None:
+        """Bytes moving on each serial port right now, by SERIAL number.
+        None if the firmware can't tell."""
+        return None
+
+    def set_forward(self, target: tuple[str, int] | None) -> None:
+        """Copy everything the drone sends to a backup ground station at
+        (host, port) over UDP. Watch only: nothing comes back in."""
+        raise CommandError("This drone can't forward to another ground station")
+
+    def forward_stats(self) -> dict | None:
+        return None
+
     # --- flight -----------------------------------------------------------
     @abc.abstractmethod
     def set_mode(self, mode: str, timeout: float = 3.0) -> None: ...

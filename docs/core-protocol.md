@@ -87,6 +87,30 @@ drone connected, motors off. Renaming or deleting a backup needs the teacher unl
 backups change. History and backups live in `~/.penguin-link/drones/<drone>/` (`--data` changes it); the practice drone
 keeps them in memory.
 
+## Connect (segment F2)
+
+Core can start with no drone (`--connect none`) or looking for one (`--connect auto`, the default), and the app changes the
+link at runtime. `hello` adds `connected` (false while no drone is linked) and `link_rev`; Core sends `hello` again whenever
+the link changes, because the firmware and capabilities may have changed with it. `state.link` is
+`{status, auto, spec, label, board, problem, hints, forward, forward_to, rev}`, where `status` is `off`, `searching`,
+`opening`, `on` or `identified` (a board Core can name but not drive yet, such as Betaflight or PX4; Core lets go of its port).
+
+The app sends `{"type": "link", "id": 3, "op": "...", "args": {...}}` and gets `{"type": "link", "id": 3, "ok": ...}` back.
+The ops are:
+
+| op | args | does |
+|---|---|---|
+| `ports` | | USB devices: flight controllers, bootloaders, DFU, radios, Pis, with `kind`, `board`, `driver_problem` |
+| `connect` | `{kind: practice}`, `{kind: serial, device, baud}`, `{kind: udp, port}`, `{kind: tcp, host, port}` | switch to that drone (turns auto-connect off) |
+| `disconnect` | | no drone |
+| `auto` | `{on}` | QGC-style auto-connect: a flight controller that has been plugged in for 1 s is opened and probed |
+| `board` | | the board card: name, MCU, every serial port with chip UART, label, pins and default use; `live` adds bytes per second from `@SYS/uarts.txt` |
+| `forward` | `{host, port}` or `{}` | send a watch-only copy of the drone's MAVLink to a backup ground station (teacher, when a PIN is set) |
+
+`connect`, `disconnect` and `auto` are refused while the motors are on. Also over HTTP as `POST /api/link/{op}`.
+Board names come from ArduPilot's own lists (`core/tools/make_board_meta.py` makes `data/ardupilot_boards.json` from
+`board_types.txt`, every `hwdef.dat` and board README). A Betaflight board is named over MSP, with the ArduPilot target for it.
+
 ## HTTP
 
 `GET /api/hello`, `GET /api/state`, `POST /api/command {name, args}`,

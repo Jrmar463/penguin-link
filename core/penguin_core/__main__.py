@@ -1,5 +1,7 @@
 """Run Penguin Core.
 
+    python -m penguin_core                                       # find a drone by itself (USB, UDP 14550)
+    python -m penguin_core --connect none                        # wait for the app to pick one
     python -m penguin_core --connect udpin:0.0.0.0:14551        # on the Pi
     python -m penguin_core --connect tcp:127.0.0.1:5760          # ArduPilot SITL
     python -m penguin_core --connect COM5 --baud 115200          # USB on Windows
@@ -13,7 +15,9 @@ from pathlib import Path
 
 import uvicorn
 
+from .adapters.nolink import NoLinkAdapter
 from .core import Core, Origin
+from .links import spec_from_cli
 from .gate import ClassRules, SafetyGate
 from .server import create_app
 
@@ -22,8 +26,9 @@ def main() -> None:
     p = argparse.ArgumentParser(prog="penguin_core")
     p.add_argument(
         "--connect",
-        required=True,
-        help="pymavlink connection string, or 'practice' for the built-in practice drone",
+        default="auto",
+        help="auto (find a drone by itself), none (wait for the app), 'practice' for the"
+        " built-in practice drone, a serial port (COM5, /dev/ttyACM0), tcp:host:port or udpin:0.0.0.0:port",
     )
     p.add_argument(
         "--practice-radio",
@@ -63,18 +68,15 @@ def main() -> None:
     rules = ClassRules(
         teacher_pin=a.pin, pin_fixed=a.pin is not None, allow_no_controller=a.no_controller == "allow"
     )
-    if a.connect == "practice":
-        from .adapters.practice import PracticeAdapter
-
-        adapter = PracticeAdapter(radio=a.practice_radio == "yes", drift=0.02)
+    spec = spec_from_cli(a.connect, a.baud)
+    if spec and spec["kind"] == "practice":
+        spec["radio"] = a.practice_radio == "yes"
         origin = None
-    else:
-        from .adapters.ardupilot import ArduPilotAdapter
-
-        adapter = ArduPilotAdapter(a.connect, a.baud)
-    # The practice drone starts fresh every time, so its history stays in memory.
-    data = None if a.connect == "practice" else a.data
-    core = Core(adapter, gate=SafetyGate(rules=rules), origin=origin, data_dir=data)
+    core = Core(NoLinkAdapter(), gate=SafetyGate(rules=rules), origin=origin, data_dir=a.data)
+    # A link named on the command line opens when Core starts; otherwise
+    # Core looks for a drone by itself (auto) or waits for the app (none).
+    core.first_link = spec
+    core.link.auto = spec is None and a.connect == "auto"
     uvicorn.run(create_app(core, ui_dir=a.ui), host=a.host, port=a.port)
 
 

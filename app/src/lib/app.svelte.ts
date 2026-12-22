@@ -1,6 +1,6 @@
 // What the person is looking at, plus their saved profiles.
-import { core, coreUrl } from './core.svelte';
-import { BROWSER_PRACTICE_URL, PREVIEW } from './browserCore';
+import { core } from './core.svelte';
+import { connect } from './connect.svelte';
 import { loadProfiles, saveProfiles, type Profile } from './profiles';
 import { prefs } from './prefs.svelte';
 import type { Unit } from './units';
@@ -76,35 +76,20 @@ class AppState {
     saveProfiles($state.snapshot(this.profiles) as Profile[]);
   }
 
-  /** Open a profile: start the right Core and connect to it. */
+  /** Open a profile: connect to its drone (lib/connect.svelte.ts). */
   async open(p: Profile) {
     this.profileId = p.id;
     this.saveProfile({ ...p, lastUsed: Date.now() });
-    let url: string;
-    if (PREVIEW) {
-      url = BROWSER_PRACTICE_URL;
-    } else if (p.connection.kind === 'wifi') {
-      url = coreUrl(p.connection.address);
-    } else {
-      url = 'ws://127.0.0.1:8765/ws';
-      await startLocalCore(p.connection.kind === 'usb' ? p.connection.port : 'practice');
+    const c = p.connection;
+    if (c.kind === 'wifi') await connect.penguin(c.address);
+    else if (c.kind === 'practice') await connect.connect({ kind: 'practice' }, 'Practice drone');
+    else if (c.port && c.port !== 'auto') await connect.connect({ kind: 'serial', device: c.port }, c.port);
+    else {
+      // "Find it by itself": auto-connect picks up the board when it's plugged in.
+      await connect.ensureLocal();
+      await connect.setAuto(true);
     }
-    core.connect(url);
   }
 }
 
 export const app = new AppState();
-
-const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-
-/** In the desktop app, start the bundled Penguin Core on this laptop. In a
- * browser (development or web mode), Core is already running. */
-async function startLocalCore(target: string) {
-  if (!inTauri()) return;
-  const { invoke } = await import('@tauri-apps/api/core');
-  try {
-    await invoke('start_core', { target });
-  } catch (e) {
-    core.problem = `Couldn't start Penguin Core on this laptop: ${e}`;
-  }
-}

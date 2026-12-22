@@ -5,6 +5,7 @@
   import HelpCard from './help/HelpCard.svelte';
   import { helpForError } from '../lib/help';
   import { ui } from '../lib/ui.svelte';
+  import { connect } from '../lib/connect.svelte';
 
   const prev = $derived(app.history[app.history.length - 1]);
   const prevLabel = $derived(prev ? WORKSPACES.find((w) => w.id === prev)!.label : '');
@@ -14,9 +15,13 @@
       : [{ id: 'home' as const, label: 'Home' }, { id: app.screen, label: WORKSPACES.find((w) => w.id === app.screen)!.label }],
   );
   const chip = $derived.by(() => {
-    if (core.status === 'off') return { text: 'No drone', color: '#7F93AD' };
+    if (core.status === 'off') return { text: 'No drone · Connect', color: '#7F93AD' };
     if (core.status !== 'on' || !core.s) return { text: 'Connecting…', color: '#FFC46B' };
-    const name = app.profile?.drone ?? 'Drone';
+    const link = core.s.link;
+    if (link?.status === 'opening') return { text: 'Connecting…', color: '#FFC46B' };
+    if (link?.status === 'identified') return { text: `${link.board?.name ?? 'Board found'} · not connected`, color: '#FFC46B' };
+    if (core.noDrone) return { text: link?.auto ? 'Looking for a drone…' : 'No drone · Connect', color: '#7F93AD' };
+    const name = app.profile?.drone ?? link?.board?.name ?? link?.label ?? 'Drone';
     return { text: `${name} · ${core.s.battery_voltage.toFixed(1)} V`, color: core.s.link_ok ? '#7CF29A' : '#FF6B6B' };
   });
 
@@ -63,7 +68,9 @@
     <span>Search</span>
     <kbd>Ctrl K</kbd>
   </button>
-  <span class="chip"><span class="dot" style="background: {chip.color}"></span>{chip.text}</span>
+  <button class="chip" onclick={() => (connect.open = true)} title="Connect or switch drones" data-search-id="top:connect">
+    <span class="dot" style="background: {chip.color}"></span><span class="ctext">{chip.text}</span>
+  </button>
   <div class="seg view" role="group" aria-label="View">
     <button aria-pressed={app.view === 'student'} onclick={() => app.setView('student')}>Student</button>
     <button aria-pressed={app.view === 'teacher'} onclick={() => app.setView('teacher')}>Teacher</button>
@@ -116,7 +123,13 @@
   .iconbtn { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 9px; border-radius: 10px; border: 1px solid var(--line2); background: var(--panel); color: var(--dim); font-weight: 700; }
   .iconbtn:hover { color: var(--text); border-color: var(--cyan); }
   .teachbtn[aria-pressed='true'] { color: var(--ws); border-color: var(--ws); }
-  .chip { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; }
+  .chip {
+    display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 12px; border-radius: 10px;
+    border: 1px solid var(--line2); background: var(--panel); font-weight: 700; min-width: 0; flex-shrink: 1; max-width: 300px;
+  }
+  .chip:hover { border-color: var(--cyan); }
+  .ctext { overflow: hidden; text-overflow: ellipsis; }
+  .dot { flex-shrink: 0; }
   /* Narrow windows or big text: keep the header on one line. */
   @container (max-width: 1320px) {
     kbd, .teachbtn span { display: none; }

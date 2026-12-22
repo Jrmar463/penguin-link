@@ -214,6 +214,21 @@ class PracticeAdapter(FirmwareAdapter):
     def identity(self) -> dict | None:
         return {"key": "practice", "label": "Practice drone"}
 
+    def board(self) -> dict | None:
+        from ..boards import practice_board
+
+        return practice_board()
+
+    def live_ports(self) -> dict[int, dict] | None:
+        """Pretend traffic: the app on USB, the Pi on Telem1, a receiver on SERIAL6."""
+        busy = {0: (220.0, 40.0), 1: (900.0, 300.0), 6: (0.0, 150.0)}
+        out = {}
+        for p in (self.board() or {}).get("ports", []):
+            tx, rx = busy.get(p["n"], (0.0, 0.0))
+            out[p["n"]] = {"uart": p["uart"], "tx_bytes": int(tx * 60), "rx_bytes": int(rx * 60),
+                           "tx_rate": tx, "rx_rate": rx, "errors": 0, "flow": False}
+        return out
+
     def reboot(self, timeout: float = 5.0) -> None:
         with self._lock:
             if self._s.armed:

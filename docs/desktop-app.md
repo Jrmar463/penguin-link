@@ -5,8 +5,8 @@ flight controller itself: everything goes through Penguin Core over `penguin-lin
 
 | Drone in the profile | Where Core runs |
 |---|---|
-| Practice drone | On the laptop. The app starts the bundled Core with `--connect practice`. |
-| Flight controller on USB | On the laptop, `--connect COM5 --baud 115200`. |
+| Practice drone | On the laptop. The app starts the bundled Core with `--connect none` and switches it to the practice drone. |
+| Flight controller on USB | On the laptop. Core finds it by itself when it's plugged in (auto-connect), or the profile names the port. |
 | Penguin on Wi-Fi | On the Penguin's Pi. The app connects to `ws://<address>:8765/ws`. |
 
 ## Get the Windows installer
@@ -27,6 +27,15 @@ cd app && npm install && npm run dev                                           #
 program in `src-tauri/binaries`, see the README there).
 
 ## What's in this build
+
+- **Connect (top bar chip, any screen):** auto-connect when a flight controller is plugged in, switch
+  drones, practice drone, Penguins found on Wi-Fi or over USB, and a teacher-only manual link
+  (port and baud, UDP, TCP). Every problem (port busy, no permission, silent board, unplugged,
+  missing driver, flashing mode) has a help card.
+- **Devices:** the connection, the board card (board name from ArduPilot's board ID, every serial
+  port with its chip UART, label, pins and live traffic), plus only the extras in use: the drone's
+  Wi-Fi (join and switch back), the drone computer over USB (Pi USB gadget setup) and a watch-only
+  backup ground station. More come from "Add a device".
 
 - **Home:** "I'm back to fly" (saved profiles) or "Set up a new drone"; profiles export and import as
   `.penguin.json` files. Importing never changes the drone; a teacher applies a class area.
