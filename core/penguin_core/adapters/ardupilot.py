@@ -23,6 +23,7 @@ os.environ.setdefault("MAVLINK20", "1")
 from pymavlink import mavutil  # noqa: E402
 
 from .. import boards  # noqa: E402
+from ..dronecan import NodeWatcher  # noqa: E402
 from .base import (  # noqa: E402
     Capabilities,
     CommandError,
@@ -93,6 +94,8 @@ class ArduPilotAdapter(FirmwareAdapter):
         self._ftp_lock = threading.Lock()
         self._ftp_seq = 0
         self._ftp_replies: dict[int, tuple] = {}
+        self._can: NodeWatcher | None = None  # listening to a CAN bus right now
+        self._can_lock = threading.Lock()
         self._fwd: socket.socket | None = None
         self._fwd_target: tuple[str, int] | None = None
         self._fwd_count = 0
@@ -309,6 +312,9 @@ class ArduPilotAdapter(FirmwareAdapter):
             elif t == "COMMAND_ACK":
                 if msg.result != mav.MAV_RESULT_IN_PROGRESS:
                     self._acks[msg.command] = msg.result
+            elif t == "CAN_FRAME":
+                if self._can is not None:
+                    self._can.frame(msg.id, bytes(msg.data[: msg.len]))
             elif t == "FILE_TRANSFER_PROTOCOL":
                 p = bytes(msg.payload)
                 seq, session, op, size, req = struct.unpack_from("<HBBBB", p)
@@ -478,6 +484,31 @@ class ArduPilotAdapter(FirmwareAdapter):
             log.info("uarts.txt: %s", e)
             return None
 
+    def can_devices(self, bus: int, seconds: float = 3.0) -> list[dict]:
+        """Listen to CAN port ``bus`` (1 or 2) for a few seconds, like Mission
+        Planner's DroneCAN page. The flight controller stops copying frames
+        by itself if we go away."""
+        with self._can_lock:
+            watcher = NodeWatcher()
+            with self._cond:
+                self._can = watcher
+            try:
+                self._command(mav.MAV_CMD_CAN_FORWARD, bus)
+                target, end = self._require_link(), time.monotonic() + seconds
+                while time.monotonic() < end:
+                    with self._cond:
+                        ask = watcher.requests()
+                    for can_id, data in ask:
+                        self._send("can_frame_send", target, self._target_comp, bus - 1, len(data),
+                                   can_id, data.ljust(8, b"\0"))
+                    time.sleep(0.05)
+                with self._cond:
+                    return watcher.devices()
+            finally:
+                with self._cond:
+                    self._can = None
+                self._command_nowait(mav.MAV_CMD_CAN_FORWARD, 0)
+
     def read_file(self, path: str, timeout: float = 3.0) -> bytes:
         """Read a small file from the flight controller with MAVLink FTP."""
         with self._ftp_lock:
@@ -590,11 +621,16 @@ class ArduPilotAdapter(FirmwareAdapter):
                 ptype,
             )
             with self._cond:
-                if self._cond.wait_for(lambda: name in self._params, timeout / 3):
-                    stored = self._params[name]
-                    if not math.isclose(stored, value, rel_tol=1e-6, abs_tol=1e-6):
-                        raise CommandError(f"{name} stored as {stored}, not {value}")
-                    return stored
+                # A late answer to an earlier read or write can still carry the
+                # old value, so give the right one until the end of this try.
+                def right() -> bool:
+                    return name in self._params and math.isclose(
+                        self._params[name], value, rel_tol=1e-6, abs_tol=1e-6)
+
+                if self._cond.wait_for(right, timeout / 3):
+                    return self._params[name]
+                if name in self._params:
+                    raise CommandError(f"{name} stored as {self._params[name]}, not {value}")
         raise CommandError(f"{name}: no answer from the flight controller")
 
 

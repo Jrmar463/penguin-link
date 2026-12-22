@@ -33,7 +33,10 @@ export function safetyParams(noController: boolean): Record<string, number> {
 }
 
 // The practice drone's own choices on top of a fresh ArduCopter (practice.py).
-const PRACTICE = { FS_THR_ENABLE: 1, FS_GCS_ENABLE: 1, FS_GCS_TIMEOUT: 5, WPNAV_SPEED: 100, DISARM_DELAY: 15 };
+const PRACTICE = { FS_THR_ENABLE: 1, FS_GCS_ENABLE: 1, FS_GCS_TIMEOUT: 5, WPNAV_SPEED: 100, DISARM_DELAY: 15,
+  // Wired like a Penguin: Pi, flow sensor, receiver.
+  SERIAL1_PROTOCOL: 2, SERIAL1_BAUD: 921, SERIAL5_PROTOCOL: 1, SERIAL5_BAUD: 115, SERIAL5_OPTIONS: 1024, SERIAL6_PROTOCOL: 23,
+};
 
 class Problem extends Error {
   constructor(text: string, public problems: { name: string; kind: string; text: string }[] = [], public canOverride = false) {

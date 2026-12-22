@@ -45,6 +45,16 @@ const MATEK_H743 = {
     P(8, 'OTG2', 'USB (2nd port)', '', '', 'Nothing', { usb: true, dma: false }),
   ],
 };
+// The practice drone is wired like a Penguin (PLUGGED_IN in practice.py).
+const PLUGGED_IN: Record<number, { jobs: number[]; baud: number | null; rate: [number, number] }> = {
+  1: { jobs: [1, 2], baud: 921, rate: [900, 300] },
+  5: { jobs: [1, 2], baud: 115, rate: [40, 420] },
+  6: { jobs: [23], baud: null, rate: [0, 150] },
+};
+const PRETEND_CAN = [
+  { id: 10, name: 'org.ardupilot.practice', health: 'ok', mode: 'working', uptime: 95, software: '4.6', hardware: '1.0', uid: '00'.repeat(15) + '0a' },
+  { id: 42, name: 'org.penguinlink.pretend_gps', health: 'ok', mode: 'working', uptime: 93, software: '1.2', hardware: '1.0', uid: '00'.repeat(15) + '2a' },
+];
 // A pretend Betaflight board, as MSP would describe it.
 const BF_BOARD = {
   name: 'MATEKH743', firmware: 'betaflight', firmware_version: '4.5.1', source: 'msp', board_id: 'MTKS', variants: [],
@@ -228,14 +238,15 @@ export class BrowserCore {
         return { ok: true, link: this.#linkSummary() };
       case 'board': {
         const board = this.#link.board;
-        const busy: Record<number, [number, number]> = { 0: [220, 40], 1: [900, 300], 6: [0, 150] };
         const live = this.#on && board?.ports?.length && board.firmware === 'ardupilot'
-          ? Object.fromEntries(board.ports.map((p: any) => {
-              const [tx, rx] = busy[p.n] ?? [0, 0];
-              return [String(p.n), { uart: p.uart, tx_bytes: tx * 60, rx_bytes: rx * 60, tx_rate: tx * (0.8 + Math.random() * 0.4), rx_rate: rx * (0.8 + Math.random() * 0.4), errors: 0, flow: false }];
-            }))
+          ? Object.fromEntries(board.ports.map((p: any) => [String(p.n), { uart: p.uart, flow: false, ...this.#traffic(p.n) }]))
           : null;
         return { ok: true, board, live };
+      }
+      case 'can': {
+        if (this.#armed) return { ok: false, error: 'Look for CAN devices after landing, with the motors off' };
+        const bus = Number(args?.bus ?? 1);
+        return { ok: true, bus, devices: this.#on && bus === 1 && this.#settings.params.CAN_P1_DRIVER > 0 ? PRETEND_CAN : [] };
       }
       case 'forward': {
         if (this.#pin !== null && !this.#unlocked) return { ok: false, error: 'Ask your teacher to unlock settings' };
@@ -262,6 +273,20 @@ export class BrowserCore {
       default:
         return { ok: false, error: `Unknown connect request '${op}'` };
     }
+  }
+
+  /** Pretend bytes on one port, like practice.py's live_ports. */
+  #traffic(n: number) {
+    const up = performance.now() / 1000, p = this.#settings.params;
+    let tx = 0, rx = 0, errors = 0;
+    if (n === 0) [tx, rx] = [220, 40];
+    const w = PLUGGED_IN[n];
+    if (w?.jobs.includes(p[`SERIAL${n}_PROTOCOL`])) {
+      [tx, rx] = w.rate;
+      if (w.baud && p[`SERIAL${n}_BAUD`] !== w.baud) [rx, errors] = [0, Math.floor(5 * up)];
+    }
+    const wobble = () => 0.8 + Math.random() * 0.4;
+    return { tx_bytes: Math.floor(tx * up), rx_bytes: Math.floor(rx * up), tx_rate: tx * wobble(), rx_rate: rx * wobble(), errors };
   }
 
   send(raw: string) {

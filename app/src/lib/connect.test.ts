@@ -52,10 +52,12 @@ describe('device cards', () => {
 describe('preview practice drone: connect', () => {
   let core: BrowserCore;
   let got: any[];
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearInterval', 'performance'] });
     got = [];
     core = new BrowserCore();
+    // Its settings load from a file, in real time that fake timers don't move.
+    await vi.dynamicImportSettled();
     core.onmessage = (ev) => got.push(JSON.parse(ev.data));
   });
   afterEach(() => {

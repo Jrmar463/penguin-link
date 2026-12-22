@@ -35,6 +35,26 @@ FLIGHT_MINUTES = 8.0
 SETTINGS_FILE = Path(__file__).parent.parent / "data" / "practice_drone.json"
 REBOOT_SECONDS = 2.0
 
+# The practice drone is wired like a Penguin: the Pi on SERIAL1, the flow sensor
+# on SERIAL5 and the receiver on SERIAL6. Port: (jobs that fit, speed setting or
+# None if the drone finds the speed itself, bytes a second out and in).
+PLUGGED_IN = {
+    1: ((1, 2), 921, (900.0, 300.0)),
+    5: ((1, 2), 115, (40.0, 420.0)),
+    6: ((23,), None, (0.0, 150.0)),
+}
+PENGUIN_PORTS = {
+    "SERIAL1_PROTOCOL": 2.0, "SERIAL1_BAUD": 921.0,
+    "SERIAL5_PROTOCOL": 1.0, "SERIAL5_BAUD": 115.0, "SERIAL5_OPTIONS": 1024.0,
+    "SERIAL6_PROTOCOL": 23.0,
+}
+PRETEND_CAN = (
+    {"id": 10, "name": "org.ardupilot.practice", "health": "ok", "mode": "working", "uptime": 95,
+     "software": "4.6", "hardware": "1.0", "uid": "00" * 15 + "0a"},
+    {"id": 42, "name": "org.penguinlink.pretend_gps", "health": "ok", "mode": "working", "uptime": 93,
+     "software": "1.2", "hardware": "1.0", "uid": "00" * 15 + "2a"},
+)
+
 MODES = {"GUIDED", "LAND", "BRAKE", "LOITER", "STABILIZE", "ALT_HOLD"}
 
 
@@ -68,6 +88,7 @@ class PracticeAdapter(FirmwareAdapter):
             "FS_GCS_TIMEOUT": 5.0,
             "WPNAV_SPEED": 100.0,
             "DISARM_DELAY": AUTO_DISARM,
+            **PENGUIN_PORTS,
         }
         self._s = VehicleState(
             link_ok=False,
@@ -87,6 +108,7 @@ class PracticeAdapter(FirmwareAdapter):
         self._armed_at = 0.0
         self._flown = False
         self._used = 0.0  # battery fraction used
+        self._started = time.monotonic()
         self._down_until = 0.0  # restarting: no link until then
 
     # ------------------------------------------------------------ lifecycle
@@ -220,14 +242,33 @@ class PracticeAdapter(FirmwareAdapter):
         return practice_board()
 
     def live_ports(self) -> dict[int, dict] | None:
-        """Pretend traffic: the app on USB, the Pi on Telem1, a receiver on SERIAL6."""
-        busy = {0: (220.0, 40.0), 1: (900.0, 300.0), 6: (0.0, 150.0)}
+        """Pretend traffic for the pretend wiring (PLUGGED_IN). A device is only
+        heard when its port has the right job; at the wrong speed it is noise."""
+        now = time.monotonic()
+        with self._lock:
+            params, up = dict(self._params), now - self._started
         out = {}
         for p in (self.board() or {}).get("ports", []):
-            tx, rx = busy.get(p["n"], (0.0, 0.0))
-            out[p["n"]] = {"uart": p["uart"], "tx_bytes": int(tx * 60), "rx_bytes": int(rx * 60),
-                           "tx_rate": tx, "rx_rate": rx, "errors": 0, "flow": False}
+            n = p["n"]
+            tx = rx = errors = 0.0
+            if n == 0:
+                tx, rx = 220.0, 40.0
+            elif n in PLUGGED_IN:
+                protocols, baud, speed = PLUGGED_IN[n]
+                if params.get(f"SERIAL{n}_PROTOCOL") in protocols:
+                    tx, rx = speed
+                    if baud and params.get(f"SERIAL{n}_BAUD") != baud:
+                        rx, errors = 0.0, 5 * up
+            out[n] = {"uart": p["uart"], "tx_bytes": int(tx * up), "rx_bytes": int(rx * up),
+                      "tx_rate": tx, "rx_rate": rx, "errors": int(errors), "flow": False}
         return out
+
+    def can_devices(self, bus: int, seconds: float = 3.0) -> list[dict]:
+        """Two pretend devices on CAN port 1, once it is turned on."""
+        if not self.get_params().get(f"CAN_P{bus}_DRIVER") or bus != 1:
+            return []
+        time.sleep(min(seconds, 0.5))
+        return [dict(d) for d in PRETEND_CAN]
 
     def reboot(self, timeout: float = 5.0) -> None:
         with self._lock:

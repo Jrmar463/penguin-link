@@ -105,6 +105,7 @@ The ops are:
 | `disconnect` | | no drone |
 | `auto` | `{on}` | QGC-style auto-connect: a flight controller that has been plugged in for 1 s is opened and probed |
 | `board` | | the board card: name, MCU, every serial port with chip UART, label, pins and default use; `live` adds bytes per second from `@SYS/uarts.txt` |
+| `can` | `{bus}` (1 or 2) | listens to a CAN port for 3 s and lists its DroneCAN devices: `{id, name, health, mode, uptime, software, hardware, uid}`. Only looks, and only with the motors off (`core/penguin_core/dronecan.py`) |
 | `forward` | `{host, port}` or `{}` | send a watch-only copy of the drone's MAVLink to a backup ground station (teacher, when a PIN is set) |
 
 `connect`, `disconnect` and `auto` are refused while the motors are on. Also over HTTP as `POST /api/link/{op}`.

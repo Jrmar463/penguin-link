@@ -153,6 +153,11 @@ class FirmwareAdapter(abc.ABC):
         None if the firmware can't tell."""
         return None
 
+    def can_devices(self, bus: int, seconds: float = 3.0) -> list[dict]:
+        """Devices answering on CAN port ``bus`` (1 or 2): ``{id, name, health,
+        mode, uptime, software, hardware, uid}``. Only looks, changes nothing."""
+        raise CommandError("This drone can't list its CAN devices")
+
     def set_forward(self, target: tuple[str, int] | None) -> None:
         """Copy everything the drone sends to a backup ground station at
         (host, port) over UDP. Watch only: nothing comes back in."""

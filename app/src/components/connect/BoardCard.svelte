@@ -2,6 +2,8 @@
   // Board auto-ID (segment F2): which flight controller this is, and every
   // serial port on it with its chip name, label, pins and what it does now.
   // The Ports page (S1) builds the wiring on top of this.
+  import { app } from '../../lib/app.svelte';
+  import { setup } from '../../screens/setup/state.svelte';
   import { core, type Board, type LivePort } from '../../lib/core.svelte';
   import { connect } from '../../lib/connect.svelte';
   import type { Help } from '../../lib/help';
@@ -130,7 +132,9 @@
           </tbody>
         </table>
       </div>
-      <span class="small muted">The Ports page (next) lets you choose what each port does and draws the wiring.</span>
+      {#if board.firmware === 'ardupilot'}
+        <button class="btn open" onclick={() => (setup.open('ports'), app.go('setup'))}>Choose what each port does</button>
+      {/if}
     {/if}
   {/if}
 </div>
@@ -138,6 +142,7 @@
 <style>
   .board { display: flex; flex-direction: column; gap: 10px; }
   .head { display: flex; gap: 12px; }
+  .open { align-self: flex-start; }
   .grow { flex: 1; display: flex; flex-direction: column; gap: 3px; }
   h3 { font: 700 24px var(--head); margin: 0; }
   .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }

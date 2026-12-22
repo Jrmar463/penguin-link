@@ -68,6 +68,19 @@ export type Board = {
 /** Bytes moving on one port right now (ArduPilot's @SYS/uarts.txt). */
 export type LivePort = { uart: string; tx_bytes: number; rx_bytes: number; tx_rate: number; rx_rate: number; errors: number; flow: boolean };
 
+/** A part on the CAN bus (core/penguin_core/dronecan.py). */
+export type CanDevice = {
+  id: number;
+  name: string;
+  health: 'ok' | 'warning' | 'error' | 'critical';
+  mode: string;
+  /** Seconds since it switched on. */
+  uptime: number;
+  software: string;
+  hardware: string;
+  uid: string;
+};
+
 /** Something plugged into this computer (core/penguin_core/usb.py). */
 export type UsbPort = {
   device: string;
@@ -159,7 +172,7 @@ export type Hello = {
 export type Result = { ok: boolean; error?: string; did?: string; args?: any };
 export type SettingsProblem = { name: string; kind: string; text: string };
 export type SettingsReply = { ok: boolean; error?: string; problems?: SettingsProblem[]; can_override?: boolean };
-export type LinkReply = { ok: boolean; error?: string; problem?: string; link?: LinkSummary; ports?: UsbPort[]; board?: Board | null; live?: Record<string, LivePort> | null };
+export type LinkReply = { ok: boolean; error?: string; problem?: string; link?: LinkSummary; ports?: UsbPort[]; board?: Board | null; live?: Record<string, LivePort> | null; devices?: CanDevice[] };
 export type Point = { north: number; east: number; altitude: number };
 export type Status = 'off' | 'connecting' | 'on' | 'lost';
 
