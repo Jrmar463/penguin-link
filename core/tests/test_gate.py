@@ -1,5 +1,7 @@
+import pytest
+
 from penguin_core.adapters.base import VehicleState
-from penguin_core.gate import ClassRules, Context, FlightBox, SafetyGate
+from penguin_core.gate import BOX_FIELDS, ClassRules, Context, FlightBox, SafetyGate
 
 ALIVE = Context(client="a", client_alive=True, teacher_stop_present=True, unlocked=True)
 
@@ -60,6 +62,26 @@ def test_goto_outside_box_refused():
 
 def test_goto_bad_input_refused():
     assert not gate().check("goto", {"north": "far"}, st(), ALIVE).allowed
+
+
+# "nan" compares False with everything, so it must never reach the limit checks.
+NOT_REAL = ["nan", "inf", "-inf", float("nan"), float("inf"), float("-inf"), 10**400]
+
+
+@pytest.mark.parametrize("bad", NOT_REAL, ids=lambda v: f"{v!r:.8}")
+def test_numbers_must_be_real(bad):
+    g = gate()
+    on_ground = st(flying=False)
+    assert not g.check("takeoff", {"altitude": bad}, on_ground, ALIVE).allowed
+    ok = {"north": 0, "east": 0, "altitude": 1}
+    for key in ok:
+        assert not g.check("goto", {**ok, key: bad}, st(), ALIVE).allowed, key
+    for relative in (True, False):
+        assert not g.check("turn", {"degrees": bad, "relative": relative}, st(), ALIVE).allowed
+    for scope in ("student", "class"):
+        for key in BOX_FIELDS:
+            d = g.check("set_box", {"scope": scope, "box": {key: bad}}, ground(), ALIVE)
+            assert not d.allowed and "numbers" in d.reason, (scope, key)
 
 
 def test_goto_needs_position():

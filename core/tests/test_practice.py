@@ -57,6 +57,16 @@ async def test_gate_still_applies():
     assert not r["ok"] and "after landing" in r["error"]
 
 
+async def test_student_cannot_remove_the_flight_box_with_nan():
+    a = PracticeAdapter()
+    a._s.link_ok = True
+    core = Core(a, SafetyGate(box=FlightBox(3, 3, 3, 0.3, 1.0), rules=ClassRules(teacher_pin="4321")))
+    core.join("app", "student")
+    r = await core.command("set_box", {"scope": "student", "box": {"half_width_north": "nan"}}, client="app")
+    assert not r["ok"] and "numbers" in r["error"]
+    assert core.gate.active_box(a.snapshot()).half_width_north == 3
+
+
 async def test_stop_twice_lands():
     a, core = await flying_core()
     await core.command("goto", {"north": 2, "east": 0, "altitude": 1.5}, client="app")

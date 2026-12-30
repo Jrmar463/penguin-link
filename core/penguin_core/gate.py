@@ -15,6 +15,7 @@ are arriving, because a receiver that stops can look alive for a while.
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 
@@ -25,6 +26,20 @@ COMMANDS = {
     "unlock", "lock", "set_box", "set_pin",
 }
 ALWAYS_ALLOWED = {"land", "hold", "stop", "lock"}  # stopping is never blocked
+
+
+def _number(value) -> float:
+    """``value`` as a real number, or ValueError.
+
+    float() also accepts "nan" and "inf". Every comparison with nan is False,
+    so a nan would slip past the limit checks below."""
+    try:
+        v = float(value)
+    except OverflowError:  # a whole number too big for a float
+        raise ValueError("number too big") from None
+    if not math.isfinite(v):
+        raise ValueError("not a real number")
+    return v
 
 
 @dataclass
@@ -239,7 +254,7 @@ class SafetyGate:
             return Decision(False, "Arm the drone before take-off")
         box = self.active_box(state)
         try:
-            alt = float(args.get("altitude", 1.0))
+            alt = _number(args.get("altitude", 1.0))
         except (TypeError, ValueError):
             return Decision(False, "Take-off height must be a number")
         alt = min(max(alt, box.min_altitude), box.max_altitude)
@@ -251,9 +266,9 @@ class SafetyGate:
         if not state.position_ok:
             return Decision(False, "The drone doesn't know where it is yet")
         try:
-            n = float(args["north"])
-            e = float(args["east"])
-            alt = float(args.get("altitude", state.altitude))
+            n = _number(args["north"])
+            e = _number(args["east"])
+            alt = _number(args.get("altitude", state.altitude))
         except (KeyError, TypeError, ValueError):
             return Decision(False, "Move needs north, east and altitude in metres")
         b = self.active_box(state)
@@ -272,7 +287,7 @@ class SafetyGate:
         if not state.flying:
             return Decision(False, "Take off before turning")
         try:
-            deg = float(args["degrees"])
+            deg = _number(args["degrees"])
         except (KeyError, TypeError, ValueError):
             return Decision(False, "Turn needs degrees, like 90 or -90")
         relative = bool(args.get("relative", True))
@@ -297,7 +312,7 @@ class SafetyGate:
             return Decision(True, args={"scope": scope, "box": None})
         base = self.box if scope == "student" else FlightBox()
         try:
-            vals = {k: float(raw.get(k, getattr(base, k))) for k in BOX_FIELDS}
+            vals = {k: _number(raw.get(k, getattr(base, k))) for k in BOX_FIELDS}
         except (AttributeError, TypeError, ValueError):
             return Decision(False, "Flight area sizes must be numbers")
         if any(v <= 0 for v in vals.values()):
